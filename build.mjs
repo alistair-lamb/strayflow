@@ -1,4 +1,4 @@
-// Build dist/flowloom.html: one self-contained file with d3, d3-sankey, the parser,
+// Build dist/strayflow.html: one self-contained file with d3, d3-sankey, the parser,
 // the triage and exclusion rules, the site lists, the threat intel, the viewer and the gzipped demo capture inlined. No network needed to run it.
 //   node build.mjs            -> with the demo capture
 //   node build.mjs --no-demo  -> without it (smaller)
@@ -41,5 +41,5 @@ html = html
   .replace('<!--DEMO-->', () => demo);
 
 mkdirSync(new URL('./dist/', import.meta.url), { recursive: true });
-writeFileSync(new URL('./dist/flowloom.html', import.meta.url), html);
-console.log('dist/flowloom.html', (html.length / 1024).toFixed(0) + ' KB', withDemo ? '(with demo)' : '(no demo)');
+writeFileSync(new URL('./dist/strayflow.html', import.meta.url), html);
+console.log('dist/strayflow.html', (html.length / 1024).toFixed(0) + ' KB', withDemo ? '(with demo)' : '(no demo)');

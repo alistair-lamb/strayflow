@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- flowloom · Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/flowloom -->
+<!-- strayflow · Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>flowloom</title>
+<title>strayflow</title>
 <meta name="description" content="Offline packet-capture visualizer. Drop in a pcap or Zeek logs and see every connection as an animated Sankey diagram, with beacon detection and triage scoring. Nothing leaves your browser.">
 <style>
 :root{color-scheme:light dark;
@@ -72,9 +72,9 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px
 .sub .err{color:var(--warn)}
 </style>
 <header>
-  <a class="brand" href="https://github.com/alistair-lamb/flowloom" target="_blank" rel="noopener" title="flowloom on GitHub" aria-label="flowloom on GitHub">
+  <a class="brand" href="https://github.com/alistair-lamb/strayflow" target="_blank" rel="noopener" title="strayflow on GitHub" aria-label="strayflow on GitHub">
     <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 7c10 0 14 18 26 18" fill="none" stroke="var(--c1)" stroke-width="3.2" stroke-linecap="round"/><path d="M3 16c9 0 13-9 26-9" fill="none" stroke="var(--c3)" stroke-width="3.2" stroke-linecap="round"/><path d="M3 25c10 0 13-9 26-9" fill="none" stroke="var(--c2)" stroke-width="3.2" stroke-linecap="round"/></svg>
-    flowloom
+    strayflow
   </a>
   <div class="q" id="qbox">
     <input id="q" type="text" spellcheck="false" autocomplete="off" aria-label="Traffic filter" placeholder="Filter: src:192.168.1.42  dport:443  host:*github*  !proto:udp  bytes>1M">
@@ -255,14 +255,14 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
 <div class="ov" id="busyOv"><div class="box"><b id="busyT">Parsing capture</b><p id="busyP">Starting…</p><div class="bar"><i id="busyBar"></i></div></div></div>
 <div class="pop" id="listPop">
   <button data-l="file">Choose a file…<span>Sites to hide: one domain, IP address or range per line. Or threat intel to look for, such as a ThreatFox export. It stays in this browser.</span></button>
-  <button data-l="web">Update the built-in lists<span>Downloads the newest ones from flowloom's GitHub. Your capture isn't sent anywhere.</span><span id="listAge"></span></button>
+  <button data-l="web">Update the built-in lists<span>Downloads the newest ones from strayflow's GitHub. Your capture isn't sent anywhere.</span><span id="listAge"></span></button>
 </div>
 <div id="tip" role="tooltip"></div>
 <div id="toast" role="status"></div>
 
 <!--D3-->
 <!--SANKEY-->
-<script id="flowloom-parser">
+<script id="strayflow-parser">
 <!--QUIC-->
 <!--JA4-->
 <!--CERT-->

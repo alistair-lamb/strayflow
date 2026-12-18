@@ -1,4 +1,5 @@
 {
+ "strayflow": "intel",
  "flowloom": "intel",
  "version": 1,
  "updated": "2026-12-17",
@@ -9,7 +10,7 @@
 "Volexity threat-intel (BSD-2-Clause)",
 "Zscaler ThreatLabz iocs (MIT)",
 "Cisco Talos IOCs (CC0)",
-"Details and licences: https://github.com/alistair-lamb/flowloom/blob/main/lists/intel-sources.md"
+"Details and licences: https://github.com/alistair-lamb/strayflow/blob/main/lists/intel-sources.md"
  ],
  "labels": [
 ["PureRAT C&C","abuse.ch SSLBL"],

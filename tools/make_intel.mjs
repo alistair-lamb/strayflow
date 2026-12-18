@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Gathers lists/intel.json, the threat intel built into flowloom. A GitHub job runs it every day.
+// Gathers lists/intel.json, the threat intel built into strayflow. A GitHub job runs it every day.
 // Only takes sources that are high confidence and allow passing the data on (see lists/intel-sources.md).
 // All or nothing: if a source is down or looks wrong, it stops and the list from the day before stays in use.
 //   node tools/make_intel.mjs [--out lists/intel.json] [--work <folder>] [--drop <file>] [--sslbl <file>] [--old <file>]
-// Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/flowloom
+// Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -112,16 +112,16 @@ function* talos(dir, added) {
 function* verified(text) {   // the maintainer's own, one at a time
   for (const r of Intel.records(text)) {
     if (!DATE.test(r.first) || !r.source) throw new Error('lists/verified.csv: ' + r.indicator + ' needs a first-seen date and a source');
-    yield { value: r.indicator, isName: true, label: r.family, source: 'flowloom', first: r.first, last: DATE.test(r.last) ? r.last : r.first };
+    yield { value: r.indicator, isName: true, label: r.family, source: 'strayflow', first: r.first, last: DATE.test(r.last) ? r.last : r.first };
   }
 }
 
 // ---------- fetching ----------
 const { values: opt } = parseArgs({ options: { out: { type: 'string', default: fileURLToPath(new URL('../lists/intel.json', import.meta.url)) }, work: { type: 'string' }, drop: { type: 'string' }, sslbl: { type: 'string' }, old: { type: 'string' } } });
-const work = opt.work || mkdtempSync(join(tmpdir(), 'flowloom-intel-'));
+const work = opt.work || mkdtempSync(join(tmpdir(), 'strayflow-intel-'));
 async function get(url, file) {
   if (file) return readFileSync(file, 'utf8');
-  const r = await fetch(url, { signal: AbortSignal.timeout(120e3), headers: { 'user-agent': 'flowloom-intel (+https://github.com/alistair-lamb/flowloom)' } });
+  const r = await fetch(url, { signal: AbortSignal.timeout(120e3), headers: { 'user-agent': 'strayflow-intel (+https://github.com/alistair-lamb/strayflow)' } });
   if (!r.ok) throw new Error(url + ' answered ' + r.status);
   return r.text();
 }
@@ -190,8 +190,8 @@ if (opt.old && existsSync(opt.old)) {
 
 const lines = (map, dated) => [...map].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([k, e]) => [k, e.label, e.first, ...(dated && e.last !== e.first ? [e.last] : [])].join(' '));
 const out = {
-  flowloom: 'intel', version: 1, updated: today,
-  credits: ['Spamhaus DROP, (c) The Spamhaus Project, ' + today, 'abuse.ch SSLBL (CC0)', 'ESET malware-ioc (BSD-2-Clause)', 'Volexity threat-intel (BSD-2-Clause)', 'Zscaler ThreatLabz iocs (MIT)', 'Cisco Talos IOCs (CC0)', 'Details and licences: https://github.com/alistair-lamb/flowloom/blob/main/lists/intel-sources.md'],
+  strayflow: 'intel', flowloom: 'intel', version: 1, updated: today,   // "flowloom" lets copies from before the rename keep updating
+  credits: ['Spamhaus DROP, (c) The Spamhaus Project, ' + today, 'abuse.ch SSLBL (CC0)', 'ESET malware-ioc (BSD-2-Clause)', 'Volexity threat-intel (BSD-2-Clause)', 'Zscaler ThreatLabz iocs (MIT)', 'Cisco Talos IOCs (CC0)', 'Details and licences: https://github.com/alistair-lamb/strayflow/blob/main/lists/intel-sources.md'],
   labels, networks, certs: lines(certs), addresses: lines(addresses, true), names: lines(names, true),
 };
 const json = '{\n' + Object.entries(out).map(([k, v]) => ' ' + JSON.stringify(k) + ': ' + (Array.isArray(v) ? '[\n' + v.map((x) => JSON.stringify(x)).join(',\n') + '\n ]' : JSON.stringify(v))).join(',\n') + '\n}\n';

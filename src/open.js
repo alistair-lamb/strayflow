@@ -1,12 +1,12 @@
-/* flowloom opener — works out what was dropped on it (by content, not by name) and reads it piece by piece:
- * captures, flowloom session files and Zeek logs, each gzipped or not. Runs in a Web Worker, or on the page if it must.
- * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/flowloom */
+/* strayflow opener — works out what was dropped on it (by content, not by name) and reads it piece by piece:
+ * captures, strayflow session files and Zeek logs, each gzipped or not. Runs in a Web Worker, or on the page if it must.
+ * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow */
 (function (root) {
   'use strict';
   const need = (name, file) => root[name] || require(file);
-  const { createParser } = need('FlowloomParser', './parser.js');
-  const Session = need('FlowloomSession', './session.js');
-  const Zeek = need('FlowloomZeek', './zeek.js');
+  const { createParser } = need('StrayflowParser', './parser.js');
+  const Session = need('StrayflowSession', './session.js');
+  const Zeek = need('StrayflowZeek', './zeek.js');
 
   // The file read in 8 MB slices. Safari's File.stream() can fail on big files ("The I/O read operation failed"),
   // while slices read fine in every browser.
@@ -40,7 +40,7 @@
     const m = ((u8[0] << 24) | (u8[1] << 16) | (u8[2] << 8) | u8[3]) >>> 0;
     if ([0xa1b2c3d4, 0xd4c3b2a1, 0xa1b23c4d, 0x4d3cb2a1, 0x0a0d0d0a].includes(m)) return 'capture';
     const t = new TextDecoder().decode(u8.subarray(0, 64));
-    if (t.startsWith('{"flowloom":"session"')) return 'session';
+    if (t.startsWith('{"strayflow":"session"') || t.startsWith('{"flowloom":"session"')) return 'session';   // flowloom was the old name
     if (t.startsWith('#separator') || t[0] === '{') return 'zeek';
     return null;
   }
@@ -63,7 +63,7 @@
       return Object.assign(r, { name: r.name || one.f.name });
     }
     const logs = all.filter((x) => x.kind === 'zeek');
-    if (!logs.length) throw new Error('Not a capture, a flowloom session or a Zeek log');
+    if (!logs.length) throw new Error('Not a capture, a strayflow session or a Zeek log');
     const z = Zeek.createReader();
     let n = 0;
     for (const { s } of logs) {
@@ -84,5 +84,5 @@
 
   const api = { open };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  root.FlowloomOpen = api;
+  root.StrayflowOpen = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);

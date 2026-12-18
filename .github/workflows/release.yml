@@ -8,7 +8,7 @@ permissions:
   contents: write
 jobs:
   release:
-    if: github.event.pull_request.merged && github.event.pull_request.head.ref == 'monthly-update' && github.event.pull_request.head.repo.full_name == 'alistair-lamb/flowloom'
+    if: github.event.pull_request.merged && github.event.pull_request.head.ref == 'monthly-update' && github.event.pull_request.head.repo.full_name == 'alistair-lamb/strayflow'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -18,14 +18,14 @@ jobs:
     steps:
       - name: Publish
         run: |
-          git clone --quiet "https://github.com/$GITHUB_REPOSITORY.git" flowloom
-          cd flowloom
+          git clone --quiet "https://github.com/$GITHUB_REPOSITORY.git" strayflow
+          cd strayflow
           git checkout --quiet "$COMMIT"
           version=$(node -p 'require("./package.json").version')
-          cp dist/flowloom.html "../flowloom-v$version.html"
+          cp dist/strayflow.html "../strayflow-v$version.html"
           {
-            echo 'The same flowloom with newer lists.'
+            echo 'The same strayflow with newer lists.'
             echo
             gh pr view "$NUMBER" --json body --jq .body | sed -n '/^\*\*Popular sites/,$p'
           } > ../notes.md
-          gh release create "v$version" "../flowloom-v$version.html" --target "$COMMIT" --title "flowloom v$version" --notes-file ../notes.md
+          gh release create "v$version" "../strayflow-v$version.html" --target "$COMMIT" --title "strayflow v$version" --notes-file ../notes.md

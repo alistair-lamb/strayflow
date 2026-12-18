@@ -12,7 +12,7 @@ permissions:
 concurrency: monthly
 jobs:
   update:
-    if: github.repository == 'alistair-lamb/flowloom'
+    if: github.repository == 'alistair-lamb/strayflow'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -20,8 +20,8 @@ jobs:
     steps:
       - name: Rebuild
         run: |
-          git clone --quiet --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" flowloom
-          flowloom/tools/update_lists.sh "$PWD/work" "$PWD/changes.md"
+          git clone --quiet --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" strayflow
+          strayflow/tools/update_lists.sh "$PWD/work" "$PWD/changes.md"
       - name: Open the pull request
         run: |
           {
@@ -32,7 +32,7 @@ jobs:
             echo
             cat changes.md
           } > body.md
-          cd flowloom
+          cd strayflow
           version=$(node -p 'require("./package.json").version')
           git checkout --quiet -b monthly-update
           git add lists dist package.json package-lock.json

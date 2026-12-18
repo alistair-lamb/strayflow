@@ -1,7 +1,7 @@
 /*
- * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/flowloom
+ * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow
  *
- * flowloom parser — pcap / pcapng -> sessions, conversations' raw material.
+ * strayflow parser — pcap / pcapng -> sessions, conversations' raw material.
  * Pure JS, no DOM. Runs in a Web Worker, on the main thread, or in Node.
  *
  * Output:
@@ -20,9 +20,9 @@
  */
 (function (root) {
   'use strict';
-  const { readInitial } = root.FlowloomQuic || require('./quic.js');
-  const { readServer } = root.FlowloomCert || require('./cert.js');
-  const { ja4 } = root.FlowloomJA4 || require('./ja4.js');
+  const { readInitial } = root.StrayflowQuic || require('./quic.js');
+  const { readServer } = root.StrayflowCert || require('./cert.js');
+  const { ja4 } = root.StrayflowJA4 || require('./ja4.js');
 
   const SERVICE_PORTS = new Set([
     20, 21, 22, 23, 25, 53, 67, 68, 69, 80, 81, 88, 110, 111, 119, 123, 135, 137, 138, 139,
@@ -722,5 +722,5 @@
 
   const api = { parse, createParser, isServicePort };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  root.FlowloomParser = api;
+  root.StrayflowParser = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);

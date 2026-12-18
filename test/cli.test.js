@@ -6,11 +6,11 @@ const assert = require('assert');
 const { spawnSync } = require('child_process');
 const S = require('../src/session.js');
 
-const run = (args, input) => spawnSync(process.execPath, [path.join(__dirname, '../tools/flowloom.mjs'), ...args], { input, encoding: 'utf8', maxBuffer: 1e8 });
+const run = (args, input) => spawnSync(process.execPath, [path.join(__dirname, '../tools/strayflow.mjs'), ...args], { input, encoding: 'utf8', maxBuffer: 1e8 });
 const demo = path.join(__dirname, '../demo/demo.pcap');
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowloom-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'strayflow-'));
 try {
-  const out = path.join(dir, 'demo.flowloom.gz');
+  const out = path.join(dir, 'demo.strayflow.gz');
   const a = run([demo, '-o', out, '-n', '1']);
   assert.strictEqual(a.status, 0, a.stderr);
   assert.match(a.stdout, /7,460 packets/);
@@ -27,6 +27,15 @@ try {
   const name = (a.stdout.match(/ -> [\d.]+ \(([\w.-]+)\)/) || run([demo, '-n', '50']).stdout.match(/ -> [\d.]+ \(([\w.-]+)\)/))[1];
   fs.writeFileSync(feed, 'indicator,family,first,last,source\n' + name.replace(/\./g, '[.]') + ',TestRAT,' + new Date(r.meta.start * 1000).toISOString().slice(0, 10) + ',,me\n');
   assert.match(run([demo, '-n', '50', '--intel', feed]).stdout, new RegExp('known-bad.*\\n +name ' + name.replace(/\./g, '\\.') + ': TestRAT'));
+
+  // an intel file with either marker (flowloom was the old name), replacing the built-in one
+  const built = JSON.parse(fs.readFileSync(path.join(__dirname, '../lists/intel.json'), 'utf8'));
+  for (const [marker, file] of [['flowloom', 'old-intel.json'], ['strayflow', 'new-intel.json']]) {
+    const o = { [marker]: 'intel', ...Object.fromEntries(Object.entries(built).filter(([k]) => k !== 'flowloom' && k !== 'strayflow')) };
+    fs.writeFileSync(path.join(dir, file), JSON.stringify(o));
+    const c = run([demo, '-n', '1', '--intel', path.join(dir, file)]);
+    assert.strictEqual(c.status, 0, marker + ': ' + c.stderr);
+  }
   for (const [args, why] of [[[demo, '-i', 'nope.csv'], /no such file: nope/], [[demo, '-i', __filename], /nothing usable/], [['nope.pcap'], /no such file/], [[demo, '-o', demo], /overwrite/], [[demo, '--bin', 'x'], /--bin/], [[__filename], /Not a pcap/], [[demo, '--what'], /what/]]) {
     const e = run(args);
     assert.strictEqual(e.status, 1); assert.match(e.stderr, why); assert(!/ at .*\.mjs/.test(e.stderr), 'no stack traces');

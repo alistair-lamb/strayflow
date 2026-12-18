@@ -1,4 +1,4 @@
-# flowloom: 10,000 popular sites to hide as background noise. Popular, NOT guaranteed safe.
+# strayflow: 10,000 popular sites to hide as background noise. Popular, NOT guaranteed safe.
 # One site per line; subdomains match too. "!" marks a subdomain that is never hidden.
 # Built by tools/make_sitelist.py from list version 20261206.
 # Sources: Majestic Million (majestic.com, CC BY 3.0) and Cisco Umbrella Top 1M, via MISP warning lists; changed by filtering and merging.

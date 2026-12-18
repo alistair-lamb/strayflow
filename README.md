@@ -1,14 +1,16 @@
-# flowloom
+# strayflow
+
+Formerly flowloom.
 
 **Runs entirely offline in one HTML file. Your capture never leaves your machine.**
 
-Drop a `.pcap`, a `.pcapng` or Zeek logs into flowloom and every conversation becomes an animated Sankey diagram: source hosts → services → destinations. Filter it, scrub through time, and click any band for the full connection details. There's no server, no install and no upload; parsing happens in your browser.
+Drop a `.pcap`, a `.pcapng` or Zeek logs into strayflow and every conversation becomes an animated Sankey diagram: source hosts → services → destinations. Filter it, scrub through time, and click any band for the full connection details. There's no server, no install and no upload; parsing happens in your browser.
 
-![flowloom replaying a capture](docs/demo.gif)
+![strayflow replaying a capture](docs/demo.gif)
 
 ## Try it
 
-- **Live demo:** open `dist/flowloom.html` (or the GitHub Pages link) and it starts with a synthetic home-network capture already loaded.
+- **Live demo:** open `dist/strayflow.html` (or the GitHub Pages link) and it starts with a synthetic home-network capture already loaded.
 - **Your own traffic:** click **Open capture** or drag a file onto the page: a capture, Zeek logs, or either one gzipped. Parsing runs in a Web Worker in your browser, so the file never leaves your machine.
 
 To capture your own:
@@ -30,7 +32,7 @@ These are real malware traffic captures published for training. They aren't incl
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-  <img alt="flowloom overview of the demo capture" src="docs/screenshot.png">
+  <img alt="strayflow overview of the demo capture" src="docs/screenshot.png">
 </picture>
 
 | | |
@@ -105,7 +107,7 @@ The score adds up a conversation's tags and stops at 100. Click a conversation t
 
 ### What it was tested on
 
-37 public captures of infected machines: the 26 flowloom was developed on, plus 11 from [SpiderLabs' IOC collection](https://github.com/SpiderLabs/IOCs-IDPS) added afterwards. Each was scored as if mixed into 100 minutes of everyday traffic from the author's Mac (273 conversations).
+37 public captures of infected machines: the 26 strayflow was developed on, plus 11 from [SpiderLabs' IOC collection](https://github.com/SpiderLabs/IOCs-IDPS) added afterwards. Each was scored as if mixed into 100 minutes of everyday traffic from the author's Mac (273 conversations).
 
 **33 of 37 raise a warning, and in all 33 the C2 is at the top of the list,** above every ordinary conversation. 32 reach medium and 18 reach high. The everyday traffic itself never scored above 25.
 
@@ -145,9 +147,9 @@ For beacons, a simulated 60-second timer is caught every time at ±30% jitter an
 The browser reads captures piece by piece, so size is limited by the number of packets, not the size of the file. For very large ones there is a command-line tool (Node 20 or newer, nothing to install):
 
 ```sh
-node tools/flowloom.mjs big.pcap                        # print what's worth a look
-node tools/flowloom.mjs big.pcap -o big.flowloom.gz     # and save it for the viewer
-ssh router tcpdump -i eth0 -w - | node tools/flowloom.mjs -
+node tools/strayflow.mjs big.pcap                        # print what's worth a look
+node tools/strayflow.mjs big.pcap -o big.strayflow.gz     # and save it for the viewer
+ssh router tcpdump -i eth0 -w - | node tools/strayflow.mjs -
 ```
 
 A 5.6 GB capture took 19 seconds and 204 MB of memory, and became a 1.4 MB file. That file holds the sessions with their names, certificates and HTTP request lines, but no packet contents.
@@ -156,7 +158,7 @@ A 5.6 GB capture took 19 seconds and 204 MB of memory, and became a 1.4 MB file.
 
 ## Threat intel
 
-Behavior finds what nobody has reported yet. Lists add a name to what somebody has. flowloom carries a small one, gathered daily from sources that check their work: malware certificates from abuse.ch, criminal networks from Spamhaus, and indicators published by ESET, Volexity, Zscaler and Cisco Talos. [Where it comes from and what's left out](lists/intel-sources.md).
+Behavior finds what nobody has reported yet. Lists add a name to what somebody has. strayflow carries a small one, gathered daily from sources that check their work: malware certificates from abuse.ch, criminal networks from Spamhaus, and indicators published by ESET, Volexity, Zscaler and Cisco Talos. [Where it comes from and what's left out](lists/intel-sources.md).
 
 - **It stays offline.** Every release has the list built in. **Update the built-in lists** gets a newer one when you ask, and a note appears once your copy's list is over 45 days old.
 - **Dates matter.** Addresses change hands, so one only counts if the capture is from about the same time, 30 days before it was first reported to 60 days after it was last seen. Names get 90 days before and a year after. Certificates always count.
@@ -191,7 +193,7 @@ Popular isn't the same as safe, so the built-in list leaves out sites where anyo
 - If a site's name came only from the client's own SNI or Host header, which malware can fake, any warning tag keeps it visible. The same goes for matches by network.
 - A popular site with a self-signed certificate always stays visible, because that could be someone in the middle. So does anything on a threat list.
 
-Your list stays in the browser and is forgotten when you close the page. **Update the built-in lists**, in the same menu, downloads the newest ones from this repository. That click is the only time flowloom goes online, and it sends nothing. (The [live demo](https://alistair-lamb.github.io/flowloom/dist/flowloom.html) also gets the newest threat intel when it opens; your own copy doesn't.) The built-in lists are made by `tools/make_sitelist.py` and `tools/make_dyndns.py`, which also document the sources.
+Your list stays in the browser and is forgotten when you close the page. **Update the built-in lists**, in the same menu, downloads the newest ones from this repository. That click is the only time strayflow goes online, and it sends nothing. (The [live demo](https://alistair-lamb.github.io/strayflow/dist/strayflow.html) also gets the newest threat intel when it opens; your own copy doesn't.) The built-in lists are made by `tools/make_sitelist.py` and `tools/make_dyndns.py`, which also document the sources.
 
 **How it all stays current:** a GitHub job refreshes the threat intel every day. Another one rebuilds everything on the 1st of each month and proposes the changes, and once a person has looked them over, that becomes a new release.
 
@@ -199,7 +201,7 @@ Your list stays in the browser and is forgotten when you close the page. **Updat
 
 ### AsyncRAT, encrypted
 
-![flowloom on an AsyncRAT capture](docs/demo-asyncrat.gif)
+![strayflow on an AsyncRAT capture](docs/demo-asyncrat.gif)
 
 Nothing here can be read: the C2 runs over TLS. It still scores 80, because of everything around the encryption. The server is a dynamic DNS name on port 4782, the client never says which site it wants, and the certificate vouches for itself and is valid until the year 9999.
 
@@ -207,7 +209,7 @@ Nothing here can be read: the C2 runs over TLS. It still scores 80, because of e
 
 ### LokiBot, in the clear
 
-![flowloom on a LokiBot infection capture](docs/demo-lokibot.gif)
+![strayflow on a LokiBot infection capture](docs/demo-lokibot.gif)
 
 This is a LokiBot infection capture from 2021-09-14: one Windows host, ten minutes, 3,679 packets. Hiding popular sites leaves 6 of its 23 conversations, and "Worth a look" surfaces exactly two, both reached by raw IP with no DNS lookup and both over cleartext HTTP:
 
@@ -247,11 +249,11 @@ Zeek logs ──────► ┘
 
 ## Build
 
-The shipped `dist/flowloom.html` is self-contained (d3 7.9, d3-sankey 0.12.3, parser, triage rules, site lists, threat intel, viewer and demo all inlined). To rebuild it:
+The shipped `dist/strayflow.html` is self-contained (d3 7.9, d3-sankey 0.12.3, parser, triage rules, site lists, threat intel, viewer and demo all inlined). To rebuild it:
 
 ```sh
 npm install        # only needed if vendor/ is missing
-npm run build      # -> dist/flowloom.html   (npm run build:nodemo for a version without the demo)
+npm run build      # -> dist/strayflow.html   (npm run build:nodemo for a version without the demo)
 npm test           # all tests
 npm run demo       # regenerate the synthetic capture
 ```
@@ -265,7 +267,7 @@ Source lives in `src/`: `parser.js` (pure JS, also runs under Node), `quic.js`, 
 - No full TCP stream reassembly. The TLS handshake is pieced together, and HTTP is read from the first segments a client sends.
 - TLS 1.3 encrypts the server's certificate, so there is none to read.
 - JA4 adds no points. Half the fingerprints in ordinary traffic are rare too, so a rare one says little by itself.
-- Encrypted ClientHello hides the real site name. flowloom shows the public name the browser sends in its place.
+- Encrypted ClientHello hides the real site name. strayflow shows the public name the browser sends in its place.
 - 802.11 radiotap captures aren't supported yet. Capture on the wired or monitor-decoded interface.
 
 ## Roadmap
@@ -275,7 +277,7 @@ Source lives in `src/`: `parser.js` (pure JS, also runs under Node), `quic.js`, 
 
 ## Background
 
-flowloom rebuilds an idea from traffic Sankey visualizations I made in Splunk around 2015, this time as a standalone tool that runs offline on a raw capture.
+strayflow rebuilds an idea from traffic Sankey visualizations I made in Splunk around 2015, this time as a standalone tool that runs offline on a raw capture.
 
 ## License
 
