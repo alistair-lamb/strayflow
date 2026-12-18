@@ -3,7 +3,12 @@
   "version": "0.7.1",
   "description": "Offline pcap/pcapng to animated Sankey traffic visualizer. Runs entirely in the browser.",
   "license": "MIT",
-  "private": true,
+  "files": [
+    "tools/strayflow.mjs",
+    "src/",
+    "lists/",
+    "dist/strayflow.html"
+  ],
   "bin": {
     "strayflow": "tools/strayflow.mjs"
   },
