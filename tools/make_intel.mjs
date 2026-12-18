@@ -190,7 +190,7 @@ if (opt.old && existsSync(opt.old)) {
 
 const lines = (map, dated) => [...map].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([k, e]) => [k, e.label, e.first, ...(dated && e.last !== e.first ? [e.last] : [])].join(' '));
 const out = {
-  strayflow: 'intel', flowloom: 'intel', version: 1, updated: today,   // "flowloom" lets copies from before the rename keep updating
+  strayflow: 'intel', version: 1, updated: today,
   credits: ['Spamhaus DROP, (c) The Spamhaus Project, ' + today, 'abuse.ch SSLBL (CC0)', 'ESET malware-ioc (BSD-2-Clause)', 'Volexity threat-intel (BSD-2-Clause)', 'Zscaler ThreatLabz iocs (MIT)', 'Cisco Talos IOCs (CC0)', 'Details and licences: https://github.com/alistair-lamb/strayflow/blob/main/lists/intel-sources.md'],
   labels, networks, certs: lines(certs), addresses: lines(addresses, true), names: lines(names, true),
 };

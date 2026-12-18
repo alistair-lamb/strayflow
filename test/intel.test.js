@@ -39,9 +39,9 @@ assert.throws(() => I.read('{"strayflo":"intel","version":1}'), /not a strayflow
 // lists made before the rename say "flowloom", and still read
 const old = JSON.parse(JSON.stringify({ flowloom: 'intel', version: 1, updated: '2026-06-01', labels: [['AsyncRAT C&C', 'abuse.ch SSLBL']], networks: ['91.92.240.0/22'], certs: [CERT.slice(0, 12) + ' 0 2024-02-18'] }));
 assert.deepStrictEqual([I.read(JSON.stringify(old)).certs.size, I.read(JSON.stringify(old)).networks.length], [1, 1], 'old marker');
-// the built-in list carries both, so copies from before the rename can update from it
+// the built-in list says strayflow
 const shipped = JSON.parse(require('fs').readFileSync(__dirname + '/../lists/intel.json', 'utf8'));
-assert.deepStrictEqual([shipped.strayflow, shipped.flowloom], ['intel', 'intel']);
+assert.deepStrictEqual([shipped.strayflow, shipped.flowloom], ['intel', undefined]);
 assert.ok(I.read(JSON.stringify(shipped)).size > 1000);
 
 const flow = (o) => Object.assign({ c: '10.0.0.5', s: '45.9.9.9', sp: 443, proto: 6, svc: '443/tcp', grp: false, first: day('2026-05-25'), last: day('2026-05-25'), bc: 500, bs: 500, start: true, sni: null, http: null }, o);
