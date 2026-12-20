@@ -481,7 +481,7 @@
     return (v) => v;
   }
 
-  function buildGraph(view, H) {
+  function buildGraph(view, H, trim) {
     const auto = Math.max(5, Math.floor(H / 21));
     const cols = [
       { k: 's', key: (c) => c.c },
@@ -496,6 +496,7 @@
       const ranked = Array.from(tot).sort((a, b) => b[1] - a[1]);
       let lim = auto + S.extra[col.k];
       if (ranked.length <= lim + 1) lim = ranked.length;
+      if (trim && trim[col.k]) lim = Math.max(1, lim - trim[col.k]);   // labels didn't fit: fold the smallest into Other
       keep[col.k] = new Set(ranked.slice(0, lim).map((r) => r[0]));
       counts[col.k] = { all: ranked.length, shown: Math.min(lim, ranked.length), other: ranked.length - lim };
     }
@@ -583,6 +584,32 @@
     return out;
   }
 
+  // Moves a column's nodes apart, keeping their order, so label centres sit LABEL_GAP apart and bodies keep their padding.
+  // Uses the layout's own height first, then the whole chart. When the column can't fit it moves nothing and
+  // says how many pixels short it is.
+  const LABEL_GAP = 13;
+  function spreadColumn(ns, top, bottom, maxBottom, pad) {
+    if (ns.length < 2) return { moved: false, short: 0 };
+    ns.sort((a, b) => a.y0 - b.y0);
+    const h = ns.map((n) => n.y1 - n.y0);
+    const need = ns.map((n, i) => i ? Math.max(LABEL_GAP, (h[i - 1] + h[i]) / 2 + Math.min(pad, 3)) : 0);
+    const c0 = ns.map((n) => (n.y0 + n.y1) / 2);
+    if (need.every((v, i) => !i || c0[i] - c0[i - 1] >= v - 0.01)) return { moved: false, short: 0 };
+    let short = 0;
+    for (const end of [bottom, maxBottom]) {
+      const c = c0.slice();
+      for (let i = 1; i < c.length; i++) c[i] = Math.max(c[i], c[i - 1] + need[i]);
+      const last = c.length - 1;
+      c[last] = Math.min(c[last], end - h[last] / 2);
+      for (let i = last - 1; i >= 0; i--) c[i] = Math.min(c[i], c[i + 1] - need[i + 1]);
+      short = top - (c[0] - h[0] / 2);
+      if (short > 0.01) continue;
+      ns.forEach((n, i) => { const dy = c[i] - c0[i]; n.y0 += dy; n.y1 += dy; });
+      return { moved: true, short: 0 };
+    }
+    return { moved: false, short };
+  }
+
   function render(opt) {
     if (!D) return;
     opt = opt || {};
@@ -594,34 +621,49 @@
     // a column expanded past the screen grows the chart; the section scrolls
     const maxCol = Math.max(...['s', 'v', 'd'].map((k) => S.extra[k]));
     const H = maxCol ? Math.max(H0, H0 + maxCol * 18) : H0;
-    const g = buildGraph(view, H0);
-    VIEW = { ...view, graph: g };
-
-    svg.attr('width', W).attr('height', H + 16);
-    $('#empty').classList.toggle('on', g.links.length === 0);
-
     const padX = 14;
     // label gutters: source labels sit left of their nodes, destination labels right of theirs, clear of the bands
     const narrowW = W < 760;
     const capL = Math.max(60, W * (narrowW ? 0.24 : 0.17)), capR = Math.max(80, W * (narrowW ? 0.3 : 0.3));
-    let needL = 0, needR = 0;
-    for (const nd of g.nodes) {
-      if (nd.col === 's') { nd.L = fitLabel(nodeLabel(nd), capL); needL = Math.max(needL, labelW(nd.L)); }
-      else if (nd.col === 'd') { nd.L = fitLabel(nodeLabel(nd), capR); needR = Math.max(needR, labelW(nd.L)); }
-      else nd.L = nodeLabel(nd);
+    // lay out; if a column has more nodes than labels can fit, fold its smallest into Other and lay out again
+    const trim = { s: 0, v: 0, d: 0 };
+    let g, gutL, gutR, Hs;
+    for (let pass = 0; ; pass++) {
+      g = buildGraph(view, H0, trim);
+      let needL = 0, needR = 0;
+      for (const nd of g.nodes) {
+        if (nd.col === 's') { nd.L = fitLabel(nodeLabel(nd), capL); needL = Math.max(needL, labelW(nd.L)); }
+        else if (nd.col === 'd') { nd.L = fitLabel(nodeLabel(nd), capR); needR = Math.max(needR, labelW(nd.L)); }
+        else nd.L = nodeLabel(nd);
+      }
+      gutL = padX + Math.ceil(needL) + 8; gutR = padX + Math.ceil(needR) + 8;
+      const maxNodes = Math.max(1, ...['s', 'v', 'd'].map((k) => g.nodes.filter((n) => n.col === k).length));
+      const pad = Math.max(2, Math.min(14, (H * 0.35) / maxNodes));
+      Hs = Math.min(H, 110 + maxNodes * 64);   // a handful of nodes shouldn't become giant slabs
+      const sk = d3.sankey()
+        .nodeId((d) => d.id)
+        .nodeAlign(d3.sankeyJustify)
+        .nodeWidth(9)
+        .nodePadding(pad)
+        .nodeSort((a, b) => (a.other - b.other) || (b.value - a.value))
+        .extent([[gutL, 6], [W - gutR, Hs]]);
+      if (!g.links.length) break;
+      sk({ nodes: g.nodes, links: g.links });
+      // small nodes bunch up where their links point, closer than a label is tall; move them apart so every label fits
+      let moved = false, again = false;
+      for (const col of ['s', 'v', 'd']) {
+        const r = spreadColumn(g.nodes.filter((n) => n.col === col), 6, Hs, H, pad);
+        moved = r.moved || moved;
+        if (r.short > 0 && g.counts[col].shown > 1 && pass < 8) { trim[col] += Math.ceil(r.short / LABEL_GAP); again = true; }
+      }
+      if (again) continue;
+      if (moved) sk.update({ nodes: g.nodes, links: g.links });
+      break;
     }
-    const gutL = padX + Math.ceil(needL) + 8, gutR = padX + Math.ceil(needR) + 8;
-    const maxNodes = Math.max(1, ...['s', 'v', 'd'].map((k) => g.nodes.filter((n) => n.col === k).length));
-    const pad = Math.max(2, Math.min(14, (H * 0.35) / maxNodes));
-    const Hs = Math.min(H, 110 + maxNodes * 64);   // a handful of nodes shouldn't become giant slabs
-    const sk = d3.sankey()
-      .nodeId((d) => d.id)
-      .nodeAlign(d3.sankeyJustify)
-      .nodeWidth(9)
-      .nodePadding(pad)
-      .nodeSort((a, b) => (a.other - b.other) || (b.value - a.value))
-      .extent([[gutL, 6], [W - gutR, Hs]]);
-    if (g.links.length) sk({ nodes: g.nodes, links: g.links });
+    VIEW = { ...view, graph: g };
+
+    svg.attr('width', W).attr('height', H + 16);
+    $('#empty').classList.toggle('on', g.links.length === 0);
 
     // column x positions for headers
     const colX = { s: padX, v: null, d: W - padX };
@@ -657,13 +699,13 @@
     // label collision pass per column
     const shown = new Set();
     for (const col of ['s', 'v', 'd']) {
-      // "Other" first, then bigger nodes win; a label needs 13px of clearance from every label already placed
+      // "Other" first, then bigger nodes win; a label needs LABEL_GAP of clearance from every label already placed
       const placed = [];
       g.nodes.filter((n) => n.col === col)
         .sort((a, b) => (b.other - a.other) || ((b.y1 - b.y0) - (a.y1 - a.y0)))
         .forEach((n) => {
           const cy = (n.y0 + n.y1) / 2;
-          if (placed.every((y) => Math.abs(y - cy) >= 13)) { shown.add(n.id); placed.push(cy); }
+          if (placed.every((y) => Math.abs(y - cy) >= LABEL_GAP - 0.5)) { shown.add(n.id); placed.push(cy); }
         });
     }
 
