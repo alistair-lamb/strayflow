@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// flowloom on the command line: triage a capture of any size, and save it as a small file the viewer opens.
-// Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/flowloom
+// strayflow on the command line: triage a capture of any size, and save it as a small file the viewer opens.
+// Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow
 import { createReadStream, createWriteStream, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { once } from 'node:events';
@@ -14,20 +14,20 @@ const Session = require('../src/session.js');
 const Intel = require('../src/intel.js');
 const Exclude = require('../src/exclude.js');
 
-const HELP = `Usage: flowloom <capture> [options]
+const HELP = `Usage: strayflow <capture> [options]
 
 Reads a .pcap or .pcapng of any size (also gzipped, or - for standard input) and
 prints the conversations most worth a look. Nothing leaves this machine.
 
-  -o, --out <file>   also save it for the viewer, e.g. big.flowloom.gz
+  -o, --out <file>   also save it for the viewer, e.g. big.strayflow.gz
   -n, --top <n>      how many conversations to print (default 10)
   -b, --bin <sec>    time step in the saved file (default 1; larger makes it smaller)
   -i, --intel <file> also look for the indicators in this file (a ThreatFox export,
-                     or a newer intel.json from flowloom's GitHub)
+                     or a newer intel.json from strayflow's GitHub)
   -h, --help
 
-  flowloom big.pcap -o big.flowloom.gz
-  ssh router tcpdump -i eth0 -w - | flowloom -
+  strayflow big.pcap -o big.strayflow.gz
+  ssh router tcpdump -i eth0 -w - | strayflow -
 `;
 
 let args;
@@ -43,7 +43,7 @@ if (!(bin > 0)) fail('--bin must be a number of seconds');
 if (!(top >= 0)) fail('--top must be a number');
 if (args.values.out && args.values.out === file) fail('The output would overwrite the capture');
 
-function fail(msg) { process.stderr.write('flowloom: ' + msg + '\n'); process.exit(1); }
+function fail(msg) { process.stderr.write('strayflow: ' + msg + '\n'); process.exit(1); }
 // names come from the capture, so keep them from sending codes to the terminal
 const clean = (s) => String(s).replace(/[^\x20-\x7e¡-￿]/g, '?');
 const bytes = (v) => { const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (v >= 1000 && i < 4) { v /= 1000; i++; } return (i && v < 100 ? v.toFixed(1) : Math.round(v)) + ' ' + u[i]; };
@@ -69,7 +69,7 @@ const intel = [Intel.read(list('intel.json'))];
 for (const f of args.values.intel) {
   try {
     const text = readFileSync(f, 'utf8');
-    if (/^\s*\{\s*"flowloom"/.test(text)) { intel[intel.length - 1] = Intel.read(text); continue; }   // replaces the built-in one
+    if (/^\s*\{\s*"(strayflow|flowloom)"/.test(text)) { intel[intel.length - 1] = Intel.read(text); continue; }   // replaces the built-in one
     const sites = Exclude.parseList(list('top-sites.txt')).domains;
     const feed = Intel.readFeed(text, f.split(/[\\/]/).pop(), (n) => dynDns.has(n) || (Triage.inDomains(n, sites) && !Triage.inDomains(n, dynDns)));
     if (!feed.size) fail('nothing usable in ' + f);
@@ -115,6 +115,6 @@ try {
     for (const line of Session.write(r, file === '-' ? 'standard input' : file.split(/[\\/]/).pop())) if (!gz.write(line + '\n')) await once(gz, 'drain');
     gz.end();
     await once(out, 'finish');
-    console.log(`\nSaved ${args.values.out} (${bytes(statSync(args.values.out).size)}). Open it in flowloom like any capture.`);
+    console.log(`\nSaved ${args.values.out} (${bytes(statSync(args.values.out).size)}). Open it in strayflow like any capture.`);
   }
 } catch (e) { fail(e.code === 'ENOENT' ? 'no such file: ' + file : e.message); }

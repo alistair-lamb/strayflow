@@ -1,9 +1,9 @@
-/* flowloom threat intel — compares a capture with certificates, addresses and names known to be malicious.
+/* strayflow threat intel — compares a capture with certificates, addresses and names known to be malicious.
  * Runs in the browser and under Node. It never goes online: the list is built in, or handed to it.
- * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/flowloom */
+ * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow */
 (function (root) {
   'use strict';
-  const { sha256 } = root.FlowloomQuic || require('./quic.js');
+  const { sha256 } = root.StrayflowQuic || require('./quic.js');
 
   // Bad addresses change hands within weeks, so a match only counts if the capture is from about the same time:
   // days allowed before the first sighting and after the last one.
@@ -74,12 +74,12 @@
   }
 
   // ---------- the built-in list ----------
-  // JSON: { flowloom: "intel", version: 1, updated, credits, labels: [[what, who], …], networks: [cidr, …],
+  // JSON: { strayflow: "intel", version: 1, updated, credits, labels: [[what, who], …], networks: [cidr, …],
   //         certs: ["sha1 label date", …], addresses: ["key label first last", …], names: [same] }
   function read(text) {
     const o = JSON.parse(text);
-    if (!o || o.flowloom !== 'intel') throw new Error('not a flowloom intel file');
-    if (o.version !== 1) throw new Error('that list needs a newer flowloom');
+    if (!o || (o.strayflow !== 'intel' && o.flowloom !== 'intel')) throw new Error('not a strayflow intel file');   // flowloom was the old name
+    if (o.version !== 1) throw new Error('that list needs a newer strayflow');
     const out = { updated: String(o.updated).slice(0, 10), hashed: true, size: 0, networks: ranges(o.networks || []), certs: new Map(), addresses: new Map(), names: new Map() };
     const labels = (o.labels || []).map((l) => [String(l[0]).slice(0, 80), String(l[1]).slice(0, 40)]);
     for (const k of ['certs', 'addresses', 'names']) {
@@ -212,5 +212,5 @@
 
   const api = { daysOld, KEY, WINDOW, SHARED, ranges, inRanges, keyOf, keysFor, read, readFeed, looksLikeFeed, records, csv, check };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  root.FlowloomIntel = api;
+  root.StrayflowIntel = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);

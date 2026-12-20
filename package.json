@@ -1,11 +1,16 @@
 {
-  "name": "flowloom",
-  "version": "0.7.0",
+  "name": "strayflow",
+  "version": "0.7.1",
   "description": "Offline pcap/pcapng to animated Sankey traffic visualizer. Runs entirely in the browser.",
   "license": "MIT",
-  "private": true,
+  "files": [
+    "tools/strayflow.mjs",
+    "src/",
+    "lists/",
+    "dist/strayflow.html"
+  ],
   "bin": {
-    "flowloom": "tools/flowloom.mjs"
+    "strayflow": "tools/strayflow.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -23,9 +28,9 @@
   "author": "Alistair Lamb (https://github.com/alistair-lamb)",
   "repository": {
     "type": "git",
-    "url": "https://github.com/alistair-lamb/flowloom.git"
+    "url": "https://github.com/alistair-lamb/strayflow.git"
   },
-  "homepage": "https://github.com/alistair-lamb/flowloom",
+  "homepage": "https://github.com/alistair-lamb/strayflow",
   "keywords": [
     "pcap",
     "pcapng",

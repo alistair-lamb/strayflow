@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Generate flowloom's synthetic demo capture.
+Generate strayflow's synthetic demo capture.
 
 A 20-minute evening on a small home network: streaming, browsing, a video call,
 an upload-heavy camera, background chatter, and one workstation beaconing to a

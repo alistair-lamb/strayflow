@@ -1,7 +1,7 @@
-/* flowloom Zeek — turns Zeek logs into the same shape as a parsed capture.
+/* strayflow Zeek — turns Zeek logs into the same shape as a parsed capture.
  * conn.log is enough. dns.log, ssl.log, http.log and x509.log add names, TLS details, requests and certificates.
  * Reads the classic tab-separated format and JSON lines.
- * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/flowloom */
+ * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow */
 (function (root) {
   'use strict';
   const PROTO = { tcp: 6, udp: 17, icmp: 1 };
@@ -157,5 +157,5 @@
 
   const api = { createReader };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  root.FlowloomZeek = api;
+  root.StrayflowZeek = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);

@@ -26,7 +26,7 @@ assert.strictEqual(keys('http://popular.com/user/evil.exe', broad), null);
 const day = (s) => Date.parse(s + 'T12:00:00Z') / 1000;
 const CERT = sha('bad certificate');
 const list = I.read(JSON.stringify({
-  flowloom: 'intel', version: 1, updated: '2026-06-01', labels: [['AsyncRAT C&C', 'abuse.ch SSLBL'], ['Sednit', 'ESET']], networks: ['91.92.240.0/22', '45.9.0.0/16', 'junk', '1.2.3.4/99'],
+  strayflow: 'intel', version: 1, updated: '2026-06-01', labels: [['AsyncRAT C&C', 'abuse.ch SSLBL'], ['Sednit', 'ESET']], networks: ['91.92.240.0/22', '45.9.0.0/16', 'junk', '1.2.3.4/99'],
   certs: [CERT.slice(0, 12) + ' 0 2024-02-18'],
   addresses: [I.keyOf('45.77.1.2:8080') + ' 0 2026-05-01 2026-05-20', I.keyOf('45.77.1.3') + ' 1 2026-05-01'],
   names: [I.keyOf('evil.com') + ' 1 2026-01-01 2026-02-01', I.keyOf('hacked.org/wp-content/gate.php') + ' 1 2026-05-01', 'nonsense 99 2026-05-01', 'nonsense 0 never'],
@@ -34,7 +34,15 @@ const list = I.read(JSON.stringify({
 assert.deepStrictEqual([list.certs.size, list.addresses.size, list.names.size, list.networks.length], [1, 2, 2, 2]);
 assert.ok(!JSON.stringify([...list.names.keys()]).includes('evil'), 'names are only kept as hashes');
 assert.throws(() => I.read('{"version":1}'));
-assert.throws(() => I.read('{"flowloom":"intel","version":2}'), /newer/);
+assert.throws(() => I.read('{"strayflow":"intel","version":2}'), /newer/);
+assert.throws(() => I.read('{"strayflo":"intel","version":1}'), /not a strayflow intel file/);
+// lists made before the rename say "flowloom", and still read
+const old = JSON.parse(JSON.stringify({ flowloom: 'intel', version: 1, updated: '2026-06-01', labels: [['AsyncRAT C&C', 'abuse.ch SSLBL']], networks: ['91.92.240.0/22'], certs: [CERT.slice(0, 12) + ' 0 2024-02-18'] }));
+assert.deepStrictEqual([I.read(JSON.stringify(old)).certs.size, I.read(JSON.stringify(old)).networks.length], [1, 1], 'old marker');
+// the built-in list says strayflow
+const shipped = JSON.parse(require('fs').readFileSync(__dirname + '/../lists/intel.json', 'utf8'));
+assert.deepStrictEqual([shipped.strayflow, shipped.flowloom], ['intel', undefined]);
+assert.ok(I.read(JSON.stringify(shipped)).size > 1000);
 
 const flow = (o) => Object.assign({ c: '10.0.0.5', s: '45.9.9.9', sp: 443, proto: 6, svc: '443/tcp', grp: false, first: day('2026-05-25'), last: day('2026-05-25'), bc: 500, bs: 500, start: true, sni: null, http: null }, o);
 const judge = (flows, names = {}, intel = [list]) => Array.from(T.analyze(flows, { names, dnsSeen: false, intel }).values());

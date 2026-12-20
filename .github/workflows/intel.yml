@@ -10,17 +10,17 @@ permissions:
 concurrency: intel
 jobs:
   refresh:
-    if: github.repository == 'alistair-lamb/flowloom'
+    if: github.repository == 'alistair-lamb/strayflow'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Gather
         run: |
-          git clone --quiet --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" flowloom
+          git clone --quiet --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" strayflow
           mkdir out
           curl -fsS "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/intel/intel.json" -o old.json || echo 'no earlier list'
-          node flowloom/tools/make_intel.mjs --out out/intel.json --old old.json
-          cp flowloom/lists/intel-sources.md out/README.md
+          node strayflow/tools/make_intel.mjs --out out/intel.json --old old.json
+          cp strayflow/lists/intel-sources.md out/README.md
       - name: Publish
         env:
           TOKEN: ${{ github.token }}

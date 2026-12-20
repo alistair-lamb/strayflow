@@ -18,7 +18,7 @@ get publicsuffix/list/main/public_suffix_list.dat "$work/feeds/psl.dat"
 
 python3 tools/make_sitelist.py "$work/misp" "$work/feeds" "$work/lolrmm" lists/top-sites.txt
 python3 tools/make_dyndns.py "$work/misp" "$work/feeds/dyndns-onlydomains.txt" lists/dynamic-dns.txt
-get "${INTEL_FROM:-alistair-lamb/flowloom/intel}/intel.json" lists/intel.json
+get "${INTEL_FROM:-alistair-lamb/strayflow/intel}/intel.json" lists/intel.json
 
 node tools/list_changes.mjs "$work/before" lists > "$summary"   # stops here if something looks wrong
 npm version patch --no-git-tag-version > /dev/null

@@ -1,6 +1,6 @@
-/* flowloom view links — puts the filter and display settings into a link, and reads them back.
+/* strayflow view links — puts the filter and display settings into a link, and reads them back.
  * Never anything from the capture itself. The time window travels as seconds from the start of the capture.
- * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/flowloom */
+ * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow */
 (function (root) {
   'use strict';
   const CHOICES = { metric: ['bytes', 'sent', 'recv', 'packets', 'sessions'], scale: ['linear', 'sqrt', 'log'], colorBy: ['src', 'svc'] };
@@ -29,5 +29,5 @@
 
   const api = { encode, decode };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  root.FlowloomViewLink = api;
+  root.StrayflowViewLink = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);

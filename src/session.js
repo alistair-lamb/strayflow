@@ -1,6 +1,6 @@
-/* flowloom session files — a parsed capture without its packets' contents, so a huge one can be opened again in seconds.
+/* strayflow session files — a parsed capture without its packets' contents, so a huge one can be opened again in seconds.
  * One JSON value per line: a header, then every session, then the packet columns as base64. Usually gzipped.
- * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/flowloom */
+ * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow */
 (function (root) {
   'use strict';
   const COLUMNS = { flow: Int32Array, ts: Float64Array, len: Uint32Array, dir: Uint8Array, cnt: Uint32Array };
@@ -32,7 +32,7 @@
 
   function* write(r, name) {
     const { meta, names, macs, arp, resolved, flows, pk } = r;
-    yield JSON.stringify({ flowloom: 'session', version: 1, name, sessions: flows.length, packets: pk.ts.length, meta, names, macs, arp, resolved });
+    yield JSON.stringify({ strayflow: 'session', version: 1, name, sessions: flows.length, packets: pk.ts.length, meta, names, macs, arp, resolved });
     for (const f of flows) yield JSON.stringify(f);
     for (const k of Object.keys(COLUMNS)) {
       if (!pk[k]) continue;
@@ -91,8 +91,8 @@
     for (const line of lines(u8)) {
       const o = JSON.parse(line);
       if (!head) {
-        if (o.flowloom !== 'session') throw new Error('Not a flowloom session file');
-        if (o.version !== 1) throw new Error('This file needs a newer flowloom');
+        if (o.strayflow !== 'session' && o.flowloom !== 'session') throw new Error('Not a strayflow session file');   // flowloom was the old name
+        if (o.version !== 1) throw new Error('This file needs a newer strayflow');
         head = o; left = num(o.sessions);
         if (!(o.packets >= 0 && o.packets < 2e9)) throw new Error('The session file is damaged');
       } else if (left) { flows.push(session(o, flows.length)); left--; }
@@ -116,5 +116,5 @@
 
   const api = { write, read, lines };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  root.FlowloomSession = api;
+  root.StrayflowSession = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);

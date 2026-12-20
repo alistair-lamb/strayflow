@@ -1,9 +1,9 @@
-/* flowloom triage — decides which conversations look worth a closer look. No dependencies, no DOM.
+/* strayflow triage — decides which conversations look worth a closer look. No dependencies, no DOM.
  * Runs in the browser and under Node.
- * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/flowloom */
+ * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow */
 (function (root) {
   'use strict';
-  const Intel = root.FlowloomIntel || require('./intel.js');
+  const Intel = root.StrayflowIntel || require('./intel.js');
 
   // What each tag adds to a conversation's score. Nothing a connection merely does reaches 60 ("high") by itself: it takes
   // signals stacking up. Only a certificate already known to belong to malware does, as two servers never share one by chance.
@@ -363,5 +363,5 @@
 
   const api = { POINTS, KNOWN, HIGH, analyze, oldBrowser, scriptOf, label, isGroupIP, convKey, periodicity, rhythm, isPrivate, inDomains, parseDomains };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  root.FlowloomTriage = api;
+  root.StrayflowTriage = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);

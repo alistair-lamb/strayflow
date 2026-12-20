@@ -35,10 +35,16 @@ assert.strictEqual(sum(binned.pk.cnt), whole.pk.ts.length);
 
   // session files
   const text = Array.from(S.write(binned, 'demo.pcap')).join('\n') + '\n';
-  const back = await open([file(zlib.gzipSync(text), 'x.flowloom.gz')]);
+  const back = await open([file(zlib.gzipSync(text), 'x.strayflow.gz')]);
   same(back, binned, 'session file');
   assert.deepStrictEqual([back.name, back.pk.cnt], ['demo.pcap', binned.pk.cnt]);
   await assert.rejects(open([file(text.slice(0, -2000), 'x')]), /cut short|JSON/);
+  assert(text.startsWith('{"strayflow":"session"'), 'new files say strayflow');
+  // session files saved before the rename start with {"flowloom":"session", and still open
+  const old = text.replace('{"strayflow":"session"', '{"flowloom":"session"');
+  same(await open([file(zlib.gzipSync(old), 'x.flowloom.gz')]), binned, 'old session file, gzipped');
+  same(await open([file(old, 'x.flowloom.gz')]), binned, 'old session file');
+  assert.throws(() => S.read(new TextEncoder().encode(text.replace('{"strayflow":"session"', '{"something":"session"'))), /Not a strayflow session/);
   await assert.rejects(open([file(text.split('\n').slice(0, 40).join('\n'), 'x')]), /cut short/);
 
   // a session file from a stranger: whatever it holds, the types come out right

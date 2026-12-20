@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build lists/top-sites.txt: 10,000 popular sites that flowloom can hide as background noise.
+"""Build lists/top-sites.txt: 10,000 popular sites that strayflow can hide as background noise.
 
 Popular does not mean safe. A site is left out when anyone can host content or run an API on it,
 when a threat feed names it (or several of its subdomains), and when it is a dynamic DNS,
@@ -159,7 +159,7 @@ keep = sorted((s for s in points if s not in dropped), key=lambda s: (-points[s]
 picked = sorted(keep[:N])
 
 ver = warn("majestic_million")["version"]
-head = f"""# flowloom: {len(picked):,} popular sites to hide as background noise. Popular, NOT guaranteed safe.
+head = f"""# strayflow: {len(picked):,} popular sites to hide as background noise. Popular, NOT guaranteed safe.
 # One site per line; subdomains match too. "!" marks a subdomain that is never hidden.
 # Built by tools/make_sitelist.py from list version {ver}.
 # Sources: Majestic Million (majestic.com, CC BY 3.0) and Cisco Umbrella Top 1M, via MISP warning lists; changed by filtering and merging.

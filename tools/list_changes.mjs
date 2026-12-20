@@ -1,7 +1,7 @@
 // Describes what changed between two folders of lists, for the monthly pull request and the release notes.
 // Refuses when a list shrank or changed so much that a source is probably broken.
 //   node tools/list_changes.mjs <old folder> <new folder>
-// Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/flowloom
+// Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);

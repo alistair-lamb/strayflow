@@ -1,9 +1,9 @@
-/* flowloom QUIC — reads the ClientHello out of a connection's first packets. No dependencies, no DOM.
+/* strayflow QUIC — reads the ClientHello out of a connection's first packets. No dependencies, no DOM.
  *
  * QUIC encrypts its Initial packets, but with a key derived from a published salt and a connection ID that
  * travels in the clear (RFC 9001, section 5.2), so any observer can open them. Nothing after the handshake
  * starts can be read this way. WebCrypto is async and the parser isn't, so the few primitives needed are here.
- * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/flowloom */
+ * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow */
 (function (root) {
   'use strict';
 
@@ -170,5 +170,5 @@
 
   const api = { readInitial, sha256, encryptBlock, expandKey, keysFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  root.FlowloomQuic = api;
+  root.StrayflowQuic = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);

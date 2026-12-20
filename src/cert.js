@@ -1,9 +1,9 @@
-/* flowloom certificates — reads the server's certificate out of a TLS handshake. No dependencies, no DOM.
+/* strayflow certificates — reads the server's certificate out of a TLS handshake. No dependencies, no DOM.
  * Works up to TLS 1.2. TLS 1.3 encrypts the certificate, so there is nothing to read.
- * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/flowloom */
+ * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow */
 (function (root) {
   'use strict';
-  const { sha256 } = root.FlowloomQuic || require('./quic.js');
+  const { sha256 } = root.StrayflowQuic || require('./quic.js');
   const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 
   // Only here because the public lists of malicious certificates still identify them by SHA-1.
@@ -130,5 +130,5 @@
 
   const api = { readServer, parseCert, sha1 };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  root.FlowloomCert = api;
+  root.StrayflowCert = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);

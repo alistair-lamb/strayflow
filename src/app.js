@@ -1,5 +1,5 @@
-/* flowloom viewer — d3 + d3-sankey, no server, no network.
- * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/flowloom */
+/* strayflow viewer — d3 + d3-sankey, no server, no network.
+ * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow */
 {
   'use strict';
   const $ = (s) => document.querySelector(s);
@@ -37,8 +37,8 @@
     if (f.proto === 17 && f.sp === 443) return 'quic';
     return SERVICES[f.sp] || '';
   }
-  const { convKey, isPrivate, isGroupIP } = FlowloomTriage;
-  let DYN_DNS = FlowloomTriage.parseDomains($('#list-dyndns').textContent);
+  const { convKey, isPrivate, isGroupIP } = StrayflowTriage;
+  let DYN_DNS = StrayflowTriage.parseDomains($('#list-dyndns').textContent);
   function isMulticast(ip) {   // broadcast or multicast as seen in this capture
     return isGroupIP(ip) || (!!D && D.groupIPs.has(ip));
   }
@@ -46,7 +46,7 @@
   // ------------------------------------------------------------ state
   let D = null;
   const S = { metric: 'bytes', scale: 'sqrt', colorBy: 'src', query: '', win: null, extra: { s: 0, v: 0, d: 0 }, sel: null, hover: null, playing: false, hideGroup: false, hideList: false };
-  const LISTS = { builtin: null, own: null, ownName: '', owners: FlowloomExclude.parseList($('#list-networks').textContent) };   // what "Hide popular sites" works from
+  const LISTS = { builtin: null, own: null, ownName: '', owners: StrayflowExclude.parseList($('#list-networks').textContent) };   // what "Hide popular sites" works from
   const INTEL = { builtin: null, own: null, ownName: '' };   // certificates, addresses and names known to be malicious
   let VIEW = null;  // last computed view: { convs, convMap, graph, mask }
 
@@ -68,12 +68,12 @@
   }
 
   function parseFiles(files, onProg) {
-    const parserSrc = document.getElementById('flowloom-parser').textContent;
+    const parserSrc = document.getElementById('strayflow-parser').textContent;
     const workerSrc = parserSrc + '\nself.onmessage=async function(e){if(e.data==="ping"){self.postMessage({type:"pong"});return;}' +
-      'try{var r=await FlowloomOpen.open(e.data,function(p,n){self.postMessage({type:"progress",p:p,n:n})});' +
+      'try{var r=await StrayflowOpen.open(e.data,function(p,n){self.postMessage({type:"progress",p:p,n:n})});' +
       'self.postMessage({type:"done",r:r},Object.values(r.pk).filter(Boolean).map(function(c){return c.buffer}));}' +
       'catch(err){self.postMessage({type:"error",message:String(err&&err.message||err)})}};';
-    const mainThread = () => new Promise((res) => setTimeout(res, 30)).then(() => FlowloomOpen.open(files, onProg));
+    const mainThread = () => new Promise((res) => setTimeout(res, 30)).then(() => StrayflowOpen.open(files, onProg));
     let w;
     try { w = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' }))); } catch (e) { return mainThread(); }
     return new Promise((res, rej) => {
@@ -108,7 +108,7 @@
   }
 
   function prepare(r, name) {
-    const flows = FlowloomTriage.label(r.flows);
+    const flows = StrayflowTriage.label(r.flows);
     const names = r.names;
     for (const f of flows) {
       f.sname = svcName(f);
@@ -155,7 +155,7 @@
         host: Array.from(hostNames).sort((a, b) => b[1] - a[1]).slice(0, 60).map(([k, v]) => ({ v: k, d: fmtBytes(v) })),
         method: top((f) => (f.http ? f.http[0].method : null)),
         ja4: top((f) => f.ja4),
-        tag: Object.entries(FlowloomTriage.POINTS).map(([v, p]) => ({ v, d: '+' + p })),
+        tag: Object.entries(StrayflowTriage.POINTS).map(([v, p]) => ({ v, d: '+' + p })),
       },
     };
     D.sugg.ip = D.sugg.src.concat(D.sugg.dst).slice(0, 60);
@@ -174,7 +174,7 @@
 
   // ------------------------------------------------------------ view links
   // A link's view goes on the demo, then on the first capture opened after it: the one it was made for.
-  let linked = FlowloomViewLink.decode(location.hash), linkedUses = 2;
+  let linked = StrayflowViewLink.decode(location.hash), linkedUses = 2;
   function applyView() {
     if (!linked || linkedUses-- <= 0) return;
     const v = linked;
@@ -186,8 +186,8 @@
   }
   function viewLink() {
     const here = /^https?:$/.test(location.protocol) && !IN_FRAME;
-    return (here ? location.origin + location.pathname : 'https://alistair-lamb.github.io/flowloom/dist/flowloom.html') + '#' +
-      FlowloomViewLink.encode({ ...S, win: S.win && S.win.map((x) => x - D.t0) });
+    return (here ? location.origin + location.pathname : 'https://alistair-lamb.github.io/strayflow/dist/strayflow.html') + '#' +
+      StrayflowViewLink.encode({ ...S, win: S.win && S.win.map((x) => x - D.t0) });
   }
 
   // ------------------------------------------------------------ exclusion lists
@@ -198,16 +198,16 @@
     const ctx = { names: D.names, resolved: D.resolved, owners: LISTS.owners };
     for (const f of D.flows) {
       const key = convKey(f);
-      if (!hidden.has(key)) hidden.set(key, !f.grp && FlowloomExclude.shouldHide(f, D.triage.get(key), lists, ctx));
+      if (!hidden.has(key)) hidden.set(key, !f.grp && StrayflowExclude.shouldHide(f, D.triage.get(key), lists, ctx));
       f.listed = hidden.get(key);
     }
     D.listed = Array.from(hidden.values()).filter(Boolean).length;
   }
   async function loadOwnList(file) {
     if (file.size > 200e6) { toast('That list is too big (200 MB at most)'); return; }
-    if (FlowloomIntel.looksLikeFeed(await file.slice(0, 4000).text())) return loadOwnIntel(file);
+    if (StrayflowIntel.looksLikeFeed(await file.slice(0, 4000).text())) return loadOwnIntel(file);
     if (file.size > 20e6) { toast('That list is too big (20 MB at most)'); return; }
-    const list = FlowloomExclude.parseList(await file.text());
+    const list = StrayflowExclude.parseList(await file.text());
     if (!list.size) { toast('No domains or IP addresses found in ' + file.name, 5000); return; }
     LISTS.own = list; LISTS.ownName = file.name;
     S.hideList = true;
@@ -215,12 +215,12 @@
     toast(fmtInt(list.size) + (list.size === 1 ? ' entry' : ' entries') + ' from ' + file.name + (list.skipped ? ', ' + fmtInt(list.skipped) + (list.skipped === 1 ? ' line' : ' lines') + ' skipped' : ''), 5000);
   }
   // A popular site, or a whole hosting service: too many innocent visitors for its name to mean anything.
-  const broad = (name) => DYN_DNS.has(name) || (!!LISTS.builtin && FlowloomTriage.inDomains(name, LISTS.builtin.domains) && !FlowloomTriage.inDomains(name, DYN_DNS));
+  const broad = (name) => DYN_DNS.has(name) || (!!LISTS.builtin && StrayflowTriage.inDomains(name, LISTS.builtin.domains) && !StrayflowTriage.inDomains(name, DYN_DNS));
   async function loadOwnIntel(file) {
     toast('Reading ' + file.name + '…', 60000);
     await new Promise((res) => setTimeout(res, 30));
     let feed;
-    try { feed = FlowloomIntel.readFeed(await file.text(), file.name, broad); } catch (e) { toast('Could not read ' + file.name + ': ' + e.message, 6000); return; }
+    try { feed = StrayflowIntel.readFeed(await file.text(), file.name, broad); } catch (e) { toast('Could not read ' + file.name + ': ' + e.message, 6000); return; }
     if (!feed.size) { toast('No usable addresses, names or certificates in ' + file.name, 5000); return; }
     INTEL.own = feed; INTEL.ownName = file.name;
     rejudge();
@@ -237,7 +237,7 @@
 
   // The only thing here that ever goes online, and only when asked to (or on the live demo page, which is online anyway).
   // It downloads four text files; nothing is sent. The threat intel has its own branch, as a robot updates it every day.
-  const GITHUB = 'https://raw.githubusercontent.com/alistair-lamb/flowloom/';
+  const GITHUB = 'https://raw.githubusercontent.com/alistair-lamb/strayflow/';
   const LISTS_AT = GITHUB + 'main/lists/', INTEL_AT = GITHUB + 'intel/intel.json';
   async function getText(url) {
     const r = await fetch(url, { cache: 'no-cache', credentials: 'omit', referrerPolicy: 'no-referrer' });
@@ -245,7 +245,7 @@
     return (await r.text()).slice(0, 8e6);
   }
   function useIntel(text) {   // keeps what's there if the new one is older or looks wrong
-    const list = FlowloomIntel.read(text);
+    const list = StrayflowIntel.read(text);
     if (list.certs.size < 1000 || list.networks.length < 500) throw new Error('the threat intel looks incomplete');
     if (!INTEL.builtin || list.updated >= INTEL.builtin.updated) INTEL.builtin = list;
   }
@@ -253,7 +253,7 @@
     toast('Getting the latest lists from GitHub…', 15000);
     try {
       const [sites, networks, dyn, threats] = await Promise.all([...['top-sites.txt', 'owner-networks.txt', 'dynamic-dns.txt'].map((n) => getText(LISTS_AT + n)), getText(INTEL_AT).catch(() => '')]);
-      const a = FlowloomExclude.parseList(sites), b = FlowloomExclude.parseList(networks), c = FlowloomTriage.parseDomains(dyn);
+      const a = StrayflowExclude.parseList(sites), b = StrayflowExclude.parseList(networks), c = StrayflowTriage.parseDomains(dyn);
       if (a.domains.size < 5000 || b.ranges.length < 10 || c.size < 300) throw new Error('the lists look incomplete');   // keep the ones that work
       let fresh = true;
       try { useIntel(threats); } catch (e) { fresh = false; }
@@ -262,7 +262,7 @@
       toast('Lists updated from GitHub. ' + (fresh ? 'Threat intel from ' + INTEL.builtin.updated + intelFound() : 'The threat intel could not be updated, so the built-in copy stays'), 6000);
     } catch (e) { toast('Could not update the lists: ' + (e instanceof TypeError ? 'no connection to GitHub' : e.message) + '. The built-in ones still work.', 6000); }
   }
-  const judge = (flows, names, meta) => FlowloomTriage.analyze(flows, { names, dnsSeen: meta.dnsSeen, dynDns: DYN_DNS, popular: LISTS.builtin && LISTS.builtin.domains, intel: [INTEL.own, INTEL.builtin].filter(Boolean) });
+  const judge = (flows, names, meta) => StrayflowTriage.analyze(flows, { names, dnsSeen: meta.dnsSeen, dynDns: DYN_DNS, popular: LISTS.builtin && LISTS.builtin.domains, intel: [INTEL.own, INTEL.builtin].filter(Boolean) });
   function refreshLists() {
     applyLists();
     S.extra = { s: 0, v: 0, d: 0 };
@@ -321,7 +321,7 @@
 
   function tagMatcher(v) {
     const id = v.toLowerCase();
-    if (!FlowloomTriage.POINTS[id]) return null;
+    if (!StrayflowTriage.POINTS[id]) return null;
     const want = id === 'periodic' ? ['periodic', 'jittered'] : [id];   // "periodic" covers both kinds
     return (c) => D.triage.get(c.key).tags.some((g) => want.includes(g.id));
   }
@@ -840,8 +840,8 @@
     parts.push(LISTS.own ? '<button class="chip" id="ownlist" title="Remove your list">' + esc(LISTS.ownName) + ' (' + fmtInt(LISTS.own.size) + ') ✕</button>'
       : '<button class="chip" id="ownlist" aria-haspopup="true">Add your own list</button>');
     if (INTEL.own) parts.push('<button class="chip" id="ownintel" title="Remove your threat intel">' + esc(INTEL.ownName) + ' (' + fmtInt(INTEL.own.size) + ') ✕</button>');
-    const old = INTEL.builtin && FlowloomIntel.daysOld(INTEL.builtin);
-    if (old) parts.push('<button class="chip" id="oldintel" title="It may miss servers that came into use since. This downloads the newest lists from flowloom\'s GitHub; your capture isn\'t sent anywhere.">Threat intel is ' + fmtInt(old) + ' days old. Update</button>');
+    const old = INTEL.builtin && StrayflowIntel.daysOld(INTEL.builtin);
+    if (old) parts.push('<button class="chip" id="oldintel" title="It may miss servers that came into use since. This downloads the newest lists from strayflow\'s GitHub; your capture isn\'t sent anywhere.">Threat intel is ' + fmtInt(old) + ' days old. Update</button>');
     if (m.unsupported) parts.push('<span class="err">' + fmtInt(m.unsupported) + (m.unsupported === 1 ? ' frame' : ' frames') + ' could not be decoded</span>');
     if (m.estimated) parts.push('<span title="These logs hold totals per session, so their bytes are spread evenly over each session\'s life">timeline estimated</span>');
     $('#sub').innerHTML = parts.join('');
@@ -966,7 +966,7 @@
     h += '<h3>Top conversations by ' + esc({ bytes: 'bytes', sent: 'bytes sent', recv: 'bytes received', packets: 'packets', sessions: 'sessions' }[S.metric]) + '</h3>';
     h += v.convs.slice(0, 15).map((c) => convRow(c)).join('');
     h += '<p class="note" style="margin-top:16px">Hover a band to trace it, click for details. Drag across the timeline to replay a slice of time. <a href="#" data-act="help">Filter syntax</a></p>';
-    h += '<p class="note credit">flowloom by <a href="https://github.com/alistair-lamb/flowloom" target="_blank" rel="noopener">alistair-lamb</a> · MIT License · runs entirely in this browser</p>';
+    h += '<p class="note credit">strayflow by <a href="https://github.com/alistair-lamb/strayflow" target="_blank" rel="noopener">alistair-lamb</a> · MIT License · runs entirely in this browser</p>';
     return h;
   }
 
@@ -1109,12 +1109,12 @@
       '<p><code>host:*google*</code> <code>sni:api.github.com</code> <code>method:POST</code> <code>uri:*firmware*</code> <code>ja4:t13d1516h2</code> <code>cert:*AsyncRAT*</code></p>' +
       '<p><code>proto:udp</code> <code>!proto:icmp</code> <code>!dst:239.255.255.250</code></p>' +
       '<p>Size tests work on whole conversations: <code>bytes&gt;1M</code> <code>sent&gt;500k</code> <code>sessions&gt;=10</code></p>' +
-      '<p>So do scores and tags: <code>score&gt;=60</code> <code>tag:periodic</code> <code>!tag:http</code>. Tags: ' + Object.keys(FlowloomTriage.POINTS).map((x) => '<code>' + x + '</code>').join(' ') + '</p>' +
+      '<p>So do scores and tags: <code>score&gt;=60</code> <code>tag:periodic</code> <code>!tag:http</code>. Tags: ' + Object.keys(StrayflowTriage.POINTS).map((x) => '<code>' + x + '</code>').join(' ') + '</p>' +
       '<p>A bare word searches addresses, names, SNI, HTTP hosts and paths.</p>' +
       '<h3>Hiding what you know</h3><p><b>Hide popular sites</b> removes traffic to 10,000 well-known sites, and to networks only Google, Apple and Microsoft 365 use. <b>Add your own list</b> takes a text file with one entry per line:</p>' +
       '<p><code>example.com</code> <code>10.0.0.0/8</code> <code>203.0.113.7</code> <code>!docs.example.com</code></p>' +
       '<p>Subdomains match too, <code>!</code> means never hide, and <code>#</code> starts a comment. Anything that scores 60 or more stays visible.</p>' +
-      '<h3>Threat intel</h3><p>Certificates, addresses and names are checked against a built-in list' + (INTEL.builtin ? ' from ' + INTEL.builtin.updated : '') + '. The same button takes a ThreatFox export or your own CSV. Sources: Spamhaus DROP © The Spamhaus Project, abuse.ch SSLBL, ESET, Volexity, Zscaler ThreatLabz, Cisco Talos. <a href="https://github.com/alistair-lamb/flowloom/blob/main/lists/intel-sources.md" target="_blank" rel="noopener">Details and licenses</a></p>' +
+      '<h3>Threat intel</h3><p>Certificates, addresses and names are checked against a built-in list' + (INTEL.builtin ? ' from ' + INTEL.builtin.updated : '') + '. The same button takes a ThreatFox export or your own CSV. Sources: Spamhaus DROP © The Spamhaus Project, abuse.ch SSLBL, ESET, Volexity, Zscaler ThreatLabz, Cisco Talos. <a href="https://github.com/alistair-lamb/strayflow/blob/main/lists/intel-sources.md" target="_blank" rel="noopener">Details and licenses</a></p>' +
       '<h3>Try on the demo</h3>' +
       ['score>=40', 'dport:8443', 'sent>1M', 'proto:udp !dport:443', 'host:*google*', 'method:GET'].map((q) => '<p><a href="#" data-act="try" data-q="' + esc(q) + '"><code>' + esc(q) + '</code></a></p>').join('') +
       '<h3>Clicks</h3><p>Hover a band or node to trace it. Click for details. Click an <b>Other</b> node to expand that column. Drag on the timeline to choose a time window, double-click it to clear, ▶ to replay.</p></div>';
@@ -1390,7 +1390,7 @@
   function viewJSON() {
     const g = VIEW.graph;
     return {
-      tool: 'flowloom', version: 1, capture: { name: D.name, format: D.meta.format, packets: D.meta.packets, start: new Date(D.t0 * 1000).toISOString(), end: new Date(D.t1 * 1000).toISOString() },
+      tool: 'strayflow', version: 1, capture: { name: D.name, format: D.meta.format, packets: D.meta.packets, start: new Date(D.t0 * 1000).toISOString(), end: new Date(D.t1 * 1000).toISOString() },
       view: { query: S.query, metric: S.metric, scale: S.scale, window: S.win ? S.win.map((x) => new Date(x * 1000).toISOString()) : null },
       sankey: {
         nodes: g.nodes.map((n) => ({ id: n.id, column: { s: 'source', v: 'service', d: 'destination' }[n.col], label: n.other ? 'Other' : n.key, value: n.raw })),
@@ -1447,7 +1447,7 @@
     const x = e.target.dataset.x;
     if (!x || !D) return;
     const base = D.name.replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '_');
-    if (x === 'json') download(base + '.flowloom.json', 'application/json', JSON.stringify(viewJSON(), null, 2));
+    if (x === 'json') download(base + '.strayflow.json', 'application/json', JSON.stringify(viewJSON(), null, 2));
     if (x === 'svg') download(base + '.svg', 'image/svg+xml', svgString());
     if (x === 'link') copyText(viewLink(), S.query ? 'Link copied. It includes your filter text' : 'Link copied');
     if (x === 'png' || x === 'copypng') {
@@ -1462,7 +1462,7 @@
 
   // ------------------------------------------------------------ files
   async function isList(f) {   // a .json may be threat intel, or a Zeek log
-    return /\.(txt|csv|list|lst|conf)$/i.test(f.name) || (/\.json$/i.test(f.name) && FlowloomIntel.looksLikeFeed(await f.slice(0, 4000).text()));
+    return /\.(txt|csv|list|lst|conf)$/i.test(f.name) || (/\.json$/i.test(f.name) && StrayflowIntel.looksLikeFeed(await f.slice(0, 4000).text()));
   }
   async function openFiles(files) {   // a list and a capture can be dropped together
     const all = Array.from(files);   // the browser empties a drop as soon as this function waits for something
@@ -1506,10 +1506,10 @@
     document.documentElement.dataset.theme = t;
     $('#theme').innerHTML = t === 'dark' ? SUN : MOON;
     $('#theme').title = t === 'dark' ? 'Switch to light' : 'Switch to dark';
-    if (save) { try { localStorage.setItem('flowloom-theme', t); } catch (e) { /* storage unavailable */ } }
+    if (save) { try { localStorage.setItem('strayflow-theme', t); } catch (e) { /* storage unavailable */ } }
   }
   let savedTheme = null;
-  try { savedTheme = localStorage.getItem('flowloom-theme'); } catch (e) { /* storage unavailable */ }
+  try { savedTheme = localStorage.getItem('strayflow-theme') || localStorage.getItem('flowloom-theme'); } catch (e) { /* storage unavailable */ }
   setTheme(savedTheme === 'dark' ? 'dark' : 'light', false);
   $('#theme').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true));
 
@@ -1523,7 +1523,7 @@
   async function loadSites() {
     try {
       const r = await unpack('list-sites');
-      if (r) { LISTS.builtin = FlowloomExclude.parseList(await r.text()); rejudge(); if (D) renderSub(VIEW); }   // heartbeats depend on it
+      if (r) { LISTS.builtin = StrayflowExclude.parseList(await r.text()); rejudge(); if (D) renderSub(VIEW); }   // heartbeats depend on it
     } catch (e) { /* the viewer works without it */ }
   }
   async function loadDemo() {
@@ -1540,7 +1540,7 @@
   async function loadIntel() {
     try {
       const r = await unpack('list-threats');
-      if (r) { INTEL.builtin = FlowloomIntel.read(await r.text()); rejudge(); }
+      if (r) { INTEL.builtin = StrayflowIntel.read(await r.text()); rejudge(); }
     } catch (e) { /* the viewer works without it */ }
     if (location.hostname !== 'alistair-lamb.github.io') return;   // the live demo keeps itself up to date
     try { const was = INTEL.builtin; useIntel(await getText(INTEL_AT)); if (INTEL.builtin !== was) rejudge(); } catch (e) { /* the built-in one still works */ }

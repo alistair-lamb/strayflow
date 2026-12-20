@@ -1,10 +1,10 @@
-/* flowloom JA4 — fingerprints the TLS client from its ClientHello.
+/* strayflow JA4 — fingerprints the TLS client from its ClientHello.
  * JA4 was created by John Althouse and published by FoxIO under the BSD 3-Clause license (https://github.com/FoxIO-LLC/ja4).
  * This is an independent implementation of the written description. Only JA4 itself, not the JA4+ methods.
- * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/flowloom */
+ * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow */
 (function (root) {
   'use strict';
-  const { sha256 } = root.FlowloomQuic || require('./quic.js');
+  const { sha256 } = root.StrayflowQuic || require('./quic.js');
 
   const grease = (v) => (v & 0x0f0f) === 0x0a0a && (v >> 8) === (v & 255);
   const hex4 = (v) => v.toString(16).padStart(4, '0');
@@ -66,5 +66,5 @@
 
   const api = { ja4, alpnChars };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  root.FlowloomJA4 = api;
+  root.StrayflowJA4 = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);

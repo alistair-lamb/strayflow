@@ -1,9 +1,9 @@
-/* flowloom exclusion list — hides traffic to sites you already know about, without hiding anything suspicious.
+/* strayflow exclusion list — hides traffic to sites you already know about, without hiding anything suspicious.
  * Runs in the browser and under Node.
- * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/flowloom */
+ * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow */
 (function (root) {
   'use strict';
-  const { inDomains, KNOWN } = root.FlowloomTriage || require('./triage.js');
+  const { inDomains, KNOWN } = root.StrayflowTriage || require('./triage.js');
 
   const toInt = (ip) => ip.split('.').reduce((a, o) => a * 256 + +o, 0);
   const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
@@ -62,5 +62,5 @@
 
   const api = { parseList, match, shouldHide };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  root.FlowloomExclude = api;
+  root.StrayflowExclude = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);

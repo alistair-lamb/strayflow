@@ -1,6 +1,6 @@
 # Where the threat intel comes from
 
-`intel.json` is gathered by `tools/make_intel.mjs`. A GitHub job (`.github/workflows/intel.yml`) runs it every day and puts the result on the [`intel` branch](https://github.com/alistair-lamb/flowloom/tree/intel). The copy here is the one built into the latest release.
+`intel.json` is gathered by `tools/make_intel.mjs`. A GitHub job (`.github/workflows/intel.yml`) runs it every day and puts the result on the [`intel` branch](https://github.com/alistair-lamb/strayflow/tree/intel). The copy here is the one built into the latest release.
 
 A source has to be checked by people or by a strict process, still maintained, and licensed so that the data can be passed on.
 
@@ -12,9 +12,9 @@ A source has to be checked by people or by a strict process, still maintained, a
 | [Volexity threat-intel](https://github.com/volexity/threat-intel) | the same | BSD 2-Clause |
 | [Zscaler ThreatLabz iocs](https://github.com/threatlabz/iocs) | the same | MIT |
 | [Cisco Talos IOCs](https://github.com/Cisco-Talos/IOCs) | the same | CC0 |
-| [`verified.csv`](verified.csv) | anything added here by hand | MIT, like flowloom |
+| [`verified.csv`](verified.csv) | anything added here by hand | MIT, like strayflow |
 
-None of these organizations endorse flowloom, and a mistake in the list is more likely mine than theirs.
+None of these organizations endorse strayflow, and a mistake in the list is more likely mine than theirs.
 
 ## What's left out
 
@@ -29,7 +29,7 @@ None of these organizations endorse flowloom, and a mistake in the list is more 
 
 ## Bringing your own
 
-[ThreatFox](https://threatfox.abuse.ch/export/) is the best free source of recent C2 addresses, but its terms don't allow passing the data on, so it isn't built in. Download an export with your own free key and drop it onto flowloom. Using it at a company may need a subscription; check their terms.
+[ThreatFox](https://threatfox.abuse.ch/export/) is the best free source of recent C2 addresses, but its terms don't allow passing the data on, so it isn't built in. Download an export with your own free key and drop it onto strayflow. Using it at a company may need a subscription; check their terms.
 
 ## Licenses
 
