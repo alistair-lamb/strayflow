@@ -125,7 +125,7 @@ The score adds up a conversation's tags and stops at 100. Click a conversation t
 | `remote-dcom` | 30 | a client created MMC20.Application, ShellWindows or ShellBrowserWindow on another machine (the classes Impacket's dcomexec uses), or drove a remote DCOM object over IDispatch |
 | `spooler-callback` | 20 | a client asked a print spooler for change notices and that machine then signed in back over SMB |
 | `rpc-scan` | 20 | a full RPC endpoint listing (ept_lookup) with a large answer, or 50 or more lookups, as rpcdump and scanners make. Ordinary clients ask for one service |
-| `msf-port` | 20 | TCP to or from port 4444, Metasploit's default listener |
+| `tool-port` | 20 | TCP on an attack tool's default port, named in the tag: Metasploit 4444, Cobalt Strike team server 50050, Havoc team server 40056, Sliver multiplayer 31337, AsyncRAT 6606/7707/8808, Quasar 4782, Remcos 2404 (toward the internet only, as IEC 60870-5-104 uses it inside power-grid networks) |
 | `random-name` | 15 | the destination's domain looks machine-made: 8+ hex digits, or 12+ letters with almost no vowels, and not on the popular list |
 | `remote-pwd-reset` | 20 | a client set another account's password over SAMR (SamrSetInformationUser), as admins and Mimikatz's lsadump::setntlm do |
 | `remote-eventlog` | 5 | context: a client read another machine's event logs |

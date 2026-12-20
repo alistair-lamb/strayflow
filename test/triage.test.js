@@ -83,7 +83,7 @@ assert.deepStrictEqual(ids([flow({ tls: 'partial' })], named), [], 'an incomplet
 assert.deepStrictEqual(ids([flow({ tls: 'partial' })]), [], 'not even that the name was missing');
 assert.deepStrictEqual(ids([flow({ tls: 'full' }), flow({ tls: 'full', sni: 'example.com' })], named), []);
 assert.deepStrictEqual(ids([flow({ tls: 'full', sp: 587, svc: '587/tcp' })], named), [], 'mail servers often skip it');
-assert.deepStrictEqual(ids([flow({ tls: 'full', s: '10.0.0.9', sp: 4782 })]), [], 'private address');
+assert.deepStrictEqual(ids([flow({ tls: 'full', s: '10.0.0.9', sp: 4790 })]), [], 'private address');
 
 // certificates
 const day = 86400, cert = (days, self = false, age = 30) => ({ self, from: -age * day, to: (days - age) * day });
@@ -101,7 +101,7 @@ assert.strictEqual(judge1([flow({ cert: cert(90, false, 1) })], named).tags[0].a
 assert.deepStrictEqual(ids([flow({ cert: cert(365, true), s: '192.168.1.1' })]), [], 'a router at home');
 
 // TLS on an unusual port
-assert.deepStrictEqual(ids([flow({ tls: 'full', sni: 'example.com', sp: 4782, svc: '4782/tcp' })], named), ['tls-port']);
+assert.deepStrictEqual(ids([flow({ tls: 'full', sni: 'example.com', sp: 4782, svc: '4782/tcp' })], named), ['tls-port', 'tool-port'], 'Quasar\'s own port, too');
 assert.deepStrictEqual(ids([flow({ tls: 'full', sni: 'example.com', sp: 8443, svc: '8443/tcp' })], named), []);
 
 // dynamic DNS
@@ -314,8 +314,14 @@ assert(site_('xkqzvbtrmplkwd.com').includes('random-name'), 'no vowels');
 assert(!site_('deadbeef.com').includes('random-name'), 'letters only');
 assert(!site_('wonderfulpictures.com').includes('random-name'), 'a real word');
 assert(!ids([flow({ sp: 80, svc: '80/tcp' })], { names: { '203.0.113.9': ['db54a845.top'] }, popular: new Set(['db54a845.top']) }).includes('random-name'), 'popular');
-assert(ids([flow({ sp: 4444, svc: '4444/tcp' })], named).includes('msf-port'));
-assert(ids([flow({ sp: 50123, cp: 4444, svc: '50123/tcp' })], named).includes('msf-port'), 'either end');
+const toolOf = (o, ctx = named) => (judge1([flow(o)], ctx).tags.find((t) => t.id === 'tool-port') || {}).tool;
+assert.strictEqual(toolOf({ sp: 4444, svc: '4444/tcp' }), 'Metasploit');
+assert.strictEqual(toolOf({ sp: 50123, cp: 4444, svc: '50123/tcp' }), 'Metasploit', 'either end');
+assert.strictEqual(toolOf({ sp: 50050, svc: '50050/tcp' }), 'Cobalt Strike team server');
+assert.strictEqual(toolOf({ sp: 7707, svc: '7707/tcp' }), 'AsyncRAT');
+assert.strictEqual(toolOf({ sp: 2404, svc: '2404/tcp' }), 'Remcos');
+assert.strictEqual(toolOf({ s: '10.0.0.40', sp: 2404, svc: '2404/tcp' }, {}), undefined, 'IEC 104 inside a grid network');
+assert.strictEqual(toolOf({ sp: 4444, svc: '4444/udp', proto: 17 }), undefined, 'TCP only');
 
 // score
 const judge = judge1;
