@@ -34,8 +34,8 @@ try {
   assert(!/192\.168\.50\.17 .*\n.*name-poison/.test(rules), 'a machine answering for itself');
   assert.match(rules, /192\.168\.50\.18 -> 203\.0\.113\.50 icmp.*\n.*icmp-tunnel/);
   assert.strictEqual((rules.match(/192\.168\.50\.19 -> \S+ 445\/tcp.*\n.*ntlm-spread/g) || []).length, 6);
-  assert.match(rules, /192\.168\.50\.19 -> 192\.168\.50\.120 445\/tcp.*\n.*ntlm-spread, admin-share, remote-service/);
-  assert.match(rules, /192\.168\.50\.19 -> 192\.168\.50\.121 445\/tcp.*\n.*ntlm-spread, share-enum, account-enum/);
+  assert.match(rules, /192\.168\.50\.19 -> 192\.168\.50\.120 445\/tcp.*\n.*admin-share, remote-service, ntlm-spread/);
+  assert.match(rules, /192\.168\.50\.19 -> 192\.168\.50\.121 445\/tcp.*\n.*share-enum, account-enum, ntlm-spread/);
 
   assert.strictEqual(run(['-', '-n', '1'], zlib.gzipSync(fs.readFileSync(demo))).stdout, run([demo, '-n', '1']).stdout, 'from standard input, gzipped');
   // the demo's beacon (203.0.113.66) is in documentation space, which threat lists rightly ignore, so look for its name

@@ -10,7 +10,8 @@
   // Threat lists only ever add: no list knows everything, so behavior alone can still reach 100.
   const KNOWN = { 'known-cert': 60, 'known-bad': 40, 'bad-network': 30 };
   const POINTS = {
-    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30, 'admin-sweep': 40, 'port-scan': 35, 'brute-force': 35, kerberoast: 45, 'name-poison': 45, 'icmp-tunnel': 35, 'ntlm-spread': 30, 'admin-share': 30, 'remote-service': 30, 'remote-task': 30,
+    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30, 'admin-sweep': 40, 'port-scan': 35, 'brute-force': 35, kerberoast: 45, 'name-poison': 45, 'icmp-tunnel': 35, 'ntlm-spread': 30, 'admin-share': 30, 'remote-service': 30, 'remote-task': 30, 'remote-wmi': 30, 'remote-dcom': 20, dcsync: 50, zerologon: 55,
+    'printer-bug': 40, 'spooler-callback': 20, 'kerb-spray': 35, smbghost: 55, sigred: 50, 'rc4-logon': 30, 'rc4-downgrade': 40, 'remote-pwd-reset': 20, 'rpc-scan': 20, 'dpapi-backup': 5,
     'share-enum': 5, 'account-enum': 5, 'remote-registry': 5, 'ping-sweep': 5,
     heartbeat: 25, periodic: 20, jittered: 20, 'no-sni': 20, 'tls-port': 15, upload: 15, 'old-browser': 15, 'script-ua': 10, 'same-size': 10, http: 10,
   };
@@ -291,11 +292,11 @@
   // Data smuggled out through DNS: many different long names under one domain, or most of them asking for TXT or NULL
   // records, which can carry data back. Only plain DNS shows this; DNS over HTTPS or TLS hides it. Popular domains are
   // left out, since only whoever runs a domain's own name servers can receive what's sent this way.
-  const TUNNEL_NAMES = 20, TUNNEL_LABEL = 24;
-  function dnsTunnel(c, ctx) {
-    if (c.sp !== 53) return null;
+  const TUNNEL_NAMES = 20, TUNNEL_LABEL = 24, TUNNEL_TXT = 10;
+  const CARRIERS = new Set(['TXT', 'NULL', 'CNAME', 'MX']);   // record types tunnels pull data back in
+  function dnsTunnel(flows, ctx) {
     const by = new Map();
-    for (const f of c.flows) {
+    for (const f of flows) {
       for (const q of f.dns || []) {
         const name = q.qname && q.qname.toLowerCase().replace(/\.$/, '');
         if (!name || LOCAL.test(name)) continue;
@@ -304,14 +305,13 @@
         let d = by.get(base);
         if (!d) by.set(base, d = { names: new Set(), lens: [], txt: 0, n: 0 });
         d.n++;
-        if (q.qtype === 'TXT' || q.qtype === 'NULL') d.txt++;
+        if (CARRIERS.has(q.qtype)) d.txt++;
         if (!d.names.has(name) && d.names.size < 5000) { d.names.add(name); d.lens.push(name.length - base.length - 1); }
       }
     }
     let best = null;
     for (const [domain, d] of by) {
-      if (d.names.size < TUNNEL_NAMES) continue;
-      const long = median(d.lens) >= TUNNEL_LABEL, txt = d.txt / d.n >= 0.5;
+      const long = d.names.size >= TUNNEL_NAMES && median(d.lens) >= TUNNEL_LABEL, txt = d.names.size >= TUNNEL_TXT && d.txt / d.n >= 0.5;
       if ((long || txt) && (!best || d.names.size > best.names)) best = { domain, names: d.names.size, txt };
     }
     return best;
@@ -398,20 +398,56 @@
   // Remote procedure calls over SMB named pipes say what a client was after. Starting services (svcctl, as PsExec does)
   // and scheduling tasks (atsvc) on another machine score like lateral movement. Listing shares, users and groups,
   // or reading the registry, is ordinary for admins and Windows itself, so those are context with only a few points.
-  const PIPE_TAGS = { svcctl: 'remote-service', atsvc: 'remote-task', srvsvc: 'share-enum', samr: 'account-enum', winreg: 'remote-registry' };
+  const PIPE_TAGS = { svcctl: 'remote-service', atsvc: 'remote-task', tsch: 'remote-task', srvsvc: 'share-enum', samr: 'account-enum', winreg: 'remote-registry',
+    'wmi-login': 'remote-wmi', backupkey: 'dpapi-backup' };
+  const CONTEXT = new Set(['share-enum', 'account-enum', 'remote-registry', 'dpapi-backup']);
+  // Directory replication (DRSGetNCChanges, opnum 3) asked for by a machine that isn't a domain controller is DCSync.
+  // Domain controllers are told apart by serving Kerberos or LDAP in the capture.
+  const DC_PORTS = new Set([88, 389, 3268]);
+  // Zerologon: the same client trying to set up a Netlogon secure channel over and over (NetrServerAuthenticate,
+  // 2 and 3), each try a 1-in-256 guess. A real machine does it once.
+  const NETLOGON_AUTH = ['5', '15', '26'], ZEROLOGON = 20;
+  // The printer bug (SpoolSample, PetitPotam's cousin): asking a domain controller's print spooler to report changes
+  // to a path the attacker controls, which makes the DC sign in there. Opnums 62 and 65.
+  // Kerberos password spraying or user enumeration (kerbrute): logon requests (AS-REQ) for many different accounts.
+  const SPRAY_USERS = 8, EPM_LOOKUPS = 50;
   const SWEEP_PINGS = 10;
-  function reach(convs) {
+  function reach(convs, ctx) {
     const admin = new Map(), ports = new Map(), ntlm = new Map(), pinged = new Map();
+    const dcs = new Set(), lateral = new Map(), netlogon = new Map(), users = new Map();
+    const at = (m, k, make) => { if (!m.has(k)) m.set(k, make()); return m.get(k); };
+    for (const c of convs.values()) if (!c.grp && (DC_PORTS.has(c.sp) && c.flows.some((f) => f.ps) || c.flows.some((f) => f.rpc && (f.rpc.netlogon || f.rpc.drsuapi)))) dcs.add(c.s);
+    const pairs = new Set(Array.from(convs.values(), (c) => c.flows[0].c + '|' + c.s + '|' + c.sp));
     for (const c of convs.values()) {
       if (c.grp) continue;
-      const client = c.flows[0].c;
+      const client = c.flows[0].c, pair = client + '|' + c.s;
+      // what this client did to this server over SMB and RPC, whichever connection it came by
+      for (const f of c.flows) {
+        const found = at(lateral, pair, () => new Map());
+        const share = f.smb && f.smb.shares.find((s) => ADMIN_SHARE.test(s));
+        if (share) found.set('admin-share', { share });
+        for (const p of (f.smb && f.smb.pipes) || []) if (PIPE_TAGS[p]) found.set(PIPE_TAGS[p], { pipe: p });
+        const rpc = f.rpc || {};
+        for (const name of Object.keys(rpc)) if (PIPE_TAGS[name]) found.set(PIPE_TAGS[name], { pipe: name });
+        if (rpc['dcom-activate'] || rpc.idispatch) found.set(rpc.idispatch ? 'dcom-dispatch' : 'dcom-activate', true);
+        if (rpc.drsuapi && rpc.drsuapi.ops['3'] && !dcs.has(client)) found.set('dcsync', { calls: rpc.drsuapi.ops['3'] });
+        // a DC never needs to be a print server; elsewhere, the server signing back in to the client is the tell
+        if (rpc.spoolss && (rpc.spoolss.ops['62'] || rpc.spoolss.ops['65'])) {
+          if (dcs.has(c.s)) found.set('printer-bug', true);
+          else if (pairs.has(c.s + '|' + client + '|445')) found.set('spooler-callback', true);
+        }
+        if (rpc.samr && (rpc.samr.ops['37'] || rpc.samr.ops['58'])) found.set('remote-pwd-reset', true);
+        if (f.smb && f.smb.ghost) found.set('smbghost', true);
+        if (rpc.epm && (rpc.epm.ops['2'] || 0) >= EPM_LOOKUPS) found.set('rpc-scan', { lookups: rpc.epm.ops['2'] });
+        if (rpc.netlogon) netlogon.set(pair, (netlogon.get(pair) || 0) + NETLOGON_AUTH.reduce((s, o) => s + (rpc.netlogon.ops[o] || 0), 0));
+        for (const k of f.krb || []) if (k.msg === 'AS' && k.cname) at(users, pair, () => new Set()).add(k.cname.toLowerCase());
+      }
       if ((c.proto === 1 || c.proto === 58) && isPrivate(client) && isPrivate(c.s) && c.flows.some((f) => f.icmp && (f.icmp[8] || f.icmp[128]))) {
         if (!pinged.has(client)) pinged.set(client, new Set());
         pinged.get(client).add(c.s);
       }
       if (c.proto !== 6) continue;
       if (client === c.s) continue;
-      const pair = client + '|' + c.s;
       if (!ports.has(pair)) ports.set(pair, new Set());
       ports.get(pair).add(c.sp);
       if (c.sp === 445 && c.flows.some((f) => f.smb && f.smb.ntlm)) {
@@ -423,7 +459,11 @@
         admin.get(client).add(c.s);
       }
     }
-    return { admin, ports, ntlm, pinged };
+    for (const found of lateral.values()) if (found.has('dcom-activate') && found.has('dcom-dispatch')) found.set('remote-dcom', true);
+    const dnsBy = new Map(), dnsOut = new Map();
+    for (const c of convs.values()) if (c.sp === 53 && !c.grp) for (const f of c.flows) at(dnsBy, f.c, () => []).push(f);
+    for (const [client, flows] of dnsBy) { const t = dnsTunnel(flows, ctx); if (t) dnsOut.set(client, t); }
+    return { admin, ports, ntlm, pinged, dcs, lateral, netlogon, users, dnsOut };
   }
 
   const popularName = (c, ctx) => !!ctx.popular && (ctx.names[c.s] || []).some((n) => inDomains(n, ctx.popular));
@@ -481,8 +521,18 @@
       const same = samePath(c, shared);
       if (same) tags.push({ id: 'same-path', warn: true, ...same });
     }
-    const leak = dnsTunnel(c, ctx);
-    if (leak) tags.push({ id: 'dns-tunnel', warn: true, ...leak });
+    // judged over all of a client's lookups, whichever resolver they went to
+    const leak = c.sp === 53 && spread && spread.dnsOut.get(c.flows[0].c);
+    if (leak && c.flows.some((f) => (f.dns || []).some((q) => q.qname && inDomains(q.qname.toLowerCase().replace(/\.$/, ''), new Set([leak.domain]))))) tags.push({ id: 'dns-tunnel', warn: true, ...leak });
+    if (c.sp === 88) {
+      const rc4 = c.flows.map((f) => (f.krb || []).find((k) => k.msg === 'AS' && weak(k.etypes))).find(Boolean);
+      if (rc4) tags.push({ id: 'rc4-logon', warn: true, account: rc4.cname });
+      // The client offered AES and the domain controller still answered a logon in RC4: what Skeleton Key does to every
+      // logon, and what an account with no AES keys gets.
+      const asked = c.flows.find((f) => (f.krb || []).some((k) => k.msg === 'AS' && k.etypes.some((e) => e === 17 || e === 18)) && (f.krbRep || []).some((r) => r.msg === 'AS' && r.etype === 23));
+      if (asked) tags.push({ id: 'rc4-downgrade', warn: true, account: asked.krb[0].cname });
+    }
+    if (c.sp === 53 && c.flows.some((f) => f.dnsBig)) tags.push({ id: 'sigred', warn: true, size: Math.max(...c.flows.map((f) => f.dnsBig || 0)) });
     const nx = nxBurst(c, ctx);
     if (nx) tags.push({ id: 'nx-burst', warn: true, ...nx });
     const liar = poison && c.flows.map((f) => (f.answered || []).find((a) => poison.has(a.by))).find(Boolean);
@@ -497,6 +547,19 @@
       const swept = spread.pinged.get(c.flows[0].c);
       if (swept && swept.size >= SWEEP_PINGS) tags.push({ id: 'ping-sweep', warn: false, hosts: swept.size });
     }
+    if (spread && !c.grp && c.flows.some((f) => f.smb || f.rpc || f.krb)) {
+      // Everything one client did to one server over SMB and RPC shows on each of those connections, so a PsExec
+      // hop (admin share on 445, then the service manager over another port) reads, and scores, as one story.
+      const pair = c.flows[0].c + '|' + c.s;
+      for (const [id, d] of spread.lateral.get(pair) || []) {
+        if (id === 'dcom-activate' || id === 'dcom-dispatch') continue;
+        tags.push(Object.assign({ id, warn: !CONTEXT.has(id) }, d === true ? {} : d));
+      }
+      const tries = spread.netlogon.get(pair) || 0;
+      if (tries >= ZEROLOGON && c.flows.some((f) => f.rpc && f.rpc.netlogon)) tags.push({ id: 'zerologon', warn: true, tries });
+      const who = spread.users.get(pair);
+      if (who && who.size >= SPRAY_USERS && c.sp === 88) tags.push({ id: 'kerb-spray', warn: true, accounts: who.size });
+    }
     if (spread && !c.grp && c.proto === 6) {
       const client = c.flows[0].c;
       const swept = ADMIN.has(c.sp) && isPrivate(c.s) && spread.admin.get(client);
@@ -504,13 +567,6 @@
       const signed = c.sp === 445 && c.flows.map((f) => f.smb && f.smb.ntlm).find(Boolean);
       const hosts = signed && spread.ntlm.get(client);
       if (hosts && hosts.size >= NTLM_HOSTS) tags.push({ id: 'ntlm-spread', warn: true, hosts: hosts.size, account: signed });
-      const share = c.sp === 445 && c.flows.map((f) => f.smb && f.smb.shares.find((s) => ADMIN_SHARE.test(s))).find(Boolean);
-      if (share) tags.push({ id: 'admin-share', warn: true, share });
-      if (c.sp === 445) {
-        const pipes = new Set();
-        for (const f of c.flows) for (const p of (f.smb && f.smb.pipes) || []) if (PIPE_TAGS[p]) pipes.add(p);
-        for (const p of pipes) tags.push({ id: PIPE_TAGS[p], warn: PIPE_TAGS[p] === 'remote-service' || PIPE_TAGS[p] === 'remote-task', pipe: p });
-      }
       const tried = spread.ports.get(client + '|' + c.s);
       if (tried && tried.size >= SCAN_PORTS) tags.push({ id: 'port-scan', warn: true, ports: tried.size });
     }
@@ -546,7 +602,7 @@
     }
     const shared = sharedPaths(convs);
     const out = new Map();
-    const spread = reach(convs), poison = poisoners(convs);
+    const spread = reach(convs, ctx), poison = poisoners(convs);
     for (const [key, c] of convs) out.set(key, triage(c, ctx, reached, shared, spread, poison));
     return out;
   }

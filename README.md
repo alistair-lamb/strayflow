@@ -80,20 +80,29 @@ The score adds up a conversation's tags and stops at 100. Click a conversation t
 | Tag | Points | Set when |
 |---|---|---|
 | `name-poison` | 45 | one machine answered LLMNR or NetBIOS name lookups for 3 or more different names, or for `wpad`, the way Responder and Inveigh catch logins. A machine normally answers only for its own name |
+| `zerologon` | 55 | one client tried to open a Netlogon secure channel 20 or more times (NetrServerAuthenticate, 2 or 3), the Zerologon exploit (CVE-2020-1472) |
+| `smbghost` | 55 | an SMB 3.1.1 compression header with an impossible size, the SMBGhost exploit (CVE-2020-0796) |
+| `dcsync` | 50 | a machine that isn't a domain controller asked for directory replication (DRSUAPI GetNCChanges). Domain controllers are the hosts serving Kerberos, LDAP, Netlogon or DRSUAPI in the capture |
+| `sigred` | 50 | a DNS reply over TCP of 60,000 bytes or more, which the SIGRed exploit (CVE-2020-1350) needs |
 | `kerberoast` | 45 | a client asked the domain controller for tickets to 3 or more service accounts with only RC4 encryption on offer, the way Rubeus and Impacket's GetUserSPNs do. Windows itself asks for AES first |
+| `printer-bug` | 40 | a client asked a domain controller's print spooler for change notices (RpcRemoteFindFirstPrinterChangeNotification), the SpoolSample coercion |
+| `rc4-downgrade` | 40 | a Kerberos logon offered AES and the domain controller answered in RC4, as under Skeleton Key (or for an account with no AES keys) |
 | `clear-login` | 40 | a password went to a public mail or FTP server unencrypted (SMTP or POP3 AUTH, FTP USER and PASS, IMAP LOGIN) |
 | `no-ua` | 40 | an HTTP request to a public server didn't say what sent it, judged only when its headers were captured whole. Operating systems' own connectivity checks (Windows, Apple, Android, Firefox, Ubuntu) don't count |
 | `admin-sweep` | 40 | one inside machine reached remote-admin ports (SMB, RPC, RDP, WinRM, SSH, Telnet, VNC) on 8 or more other inside machines, the way an attacker spreads. Admins do this too |
 | `icmp-tunnel` | 35 | 20 or more pings to one address that average over 200 bytes, or add up to over 50 KB. An ordinary ping carries 32 to 56 bytes |
+| `kerb-spray` | 35 | one client sent Kerberos logons (AS-REQ) for 8 or more different accounts, the way kerbrute sprays passwords or enumerates users |
 | `brute-force` | 35 | one client opened 20 or more short (under 10 s), small sessions to a login service on one server: SSH, RDP, SMB, FTP, Telnet, mail, LDAP, VNC, WinRM or a database |
 | `port-scan` | 35 | one client tried 50 or more TCP ports on one server |
 | `no-dns` | 35 | a public IP is contacted without looking up a name first, or an HTTP request names the bare IP as its host. Not counted for public DNS resolvers like 1.1.1.1 or for video calls (STUN) |
-| `dns-tunnel` | 35 | plain DNS asked for 20 or more different names under one domain, and they're long (typically 24+ characters before the domain) or mostly TXT or NULL lookups. Popular domains are left out. DNS over HTTPS or TLS hides this |
+| `dns-tunnel` | 35 | one client's plain DNS, across every resolver it used, asked for 20 or more different long names (typically 24+ characters before the domain) under one domain, or 10 or more names that are mostly TXT, NULL, CNAME or MX lookups. Popular domains are left out. DNS over HTTPS or TLS hides this |
 | `nx-burst` | 30 | plain DNS got "no such domain" back for 10 or more different domains, the way malware with a domain generation algorithm (DGA) hunts for its server. Single-label names, local names and popular domains don't count |
 | `ntlm-spread` | 30 | one machine signed in over SMB with NTLM to 5 or more others, the pattern of pass the hash. Domain machines normally use Kerberos. Only visible while SMB isn't encrypted |
 | `admin-share` | 30 | a client opened C$, ADMIN$ or another hidden admin share on another machine, the way PsExec and its relatives start programs remotely |
-| `remote-service` | 30 | a client opened the Service Control Manager's pipe (svcctl) on another machine over SMB, the way PsExec, Impacket and Cobalt Strike start code remotely |
-| `remote-task` | 30 | a client opened the task scheduler's pipe (atsvc) on another machine |
+| `rc4-logon` | 30 | a Kerberos logon offered only RC4, as overpass-the-hash does (Rubeus asktgt /rc4). Very old systems do too |
+| `remote-wmi` | 30 | a client signed in to WMI on another machine (IWbemLevel1Login), as wmiexec does |
+| `remote-service` | 30 | a client used the Service Control Manager (svcctl) on another machine, over an SMB pipe or RPC directly, the way PsExec, Impacket and Cobalt Strike start code remotely |
+| `remote-task` | 30 | a client used the task scheduler (atsvc or ITaskSchedulerService) on another machine |
 | `same-path` | 30 | one client asked three or more sites for the same page, the way FormBook hides among decoys |
 | `plain-443` | 30 | something other than TLS on port 443 |
 | `dyn-dns` | 30 | the destination has a dynamic DNS or tunnel name |
@@ -110,6 +119,11 @@ The score adds up a conversation's tags and stops at 100. Click a conversation t
 | `script-ua` | 10 | the user agent is a scripting tool or library, like curl, Python or PowerShell |
 | `same-size` | 10 | nearly every session sent the same small amount |
 | `http` | 10 | HTTP in the clear |
+| `remote-dcom` | 20 | a client created a DCOM object on another machine and drove it over IDispatch, as MMC20.Application lateral movement does |
+| `spooler-callback` | 20 | a client asked a print spooler for change notices and that machine then signed in back over SMB |
+| `rpc-scan` | 20 | 50 or more RPC endpoint mapper lookups, as rpcdump and scanners make |
+| `remote-pwd-reset` | 20 | a client set another account's password over SAMR (SamrSetInformationUser), as admins and Mimikatz's lsadump::setntlm do |
+| `dpapi-backup` | 5 | context: a client used the domain's DPAPI backup key service |
 | `share-enum` | 5 | context: a client asked another machine for its share list (srvsvc) |
 | `account-enum` | 5 | context: a client asked about users and groups (samr), the way BloodHound and `net user /domain` do |
 | `remote-registry` | 5 | context: a client used the remote registry (winreg) |
