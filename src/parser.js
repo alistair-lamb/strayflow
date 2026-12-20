@@ -23,7 +23,8 @@
   const { readInitial } = root.StrayflowQuic || require('./quic.js');
   const { readServer } = root.StrayflowCert || require('./cert.js');
   const { ja4 } = root.StrayflowJA4 || require('./ja4.js');
-  const { readRequest: readKerberos } = root.StrayflowKerberos || require('./kerberos.js');
+  const { readRequest: readKerberos, readReply: readKerberosReply } = root.StrayflowKerberos || require('./kerberos.js');
+  const { readPDU } = root.StrayflowRPC || require('./dcerpc.js');
 
   const SERVICE_PORTS = new Set([
     20, 21, 22, 23, 25, 53, 67, 68, 69, 80, 81, 88, 110, 111, 119, 123, 135, 137, 138, 139,
@@ -173,16 +174,49 @@
   }
   const PIPES = new Set(['srvsvc', 'samr', 'lsarpc', 'wkssvc', 'svcctl', 'atsvc', 'winreg', 'netlogon', 'spoolss', 'efsrpc', 'drsuapi']);
   const NTLMSSP = [0x4e, 0x54, 0x4c, 0x4d, 0x53, 0x53, 0x50, 0x00];
+  // DCE/RPC PDUs from the client, back to back: binds name the service, requests say which operation it called.
+  function peekRPC(f, b, o, end) {
+    for (let n = 0; n < 16 && end - o >= 24 && b[o] === 5 && b[o + 1] === 0; n++) {
+      const r = readPDU(b, o, end);
+      if (r && r.bind) {
+        if (!f.rpcCtx) f.rpcCtx = {};
+        for (const [id, name] of r.bind) {
+          if (!name) continue;
+          f.rpcCtx[id] = name;
+          if (!f.rpc) f.rpc = {};
+          if (!f.rpc[name]) f.rpc[name] = { calls: 0, ops: {} };
+        }
+      } else if (r && f.rpcCtx && f.rpcCtx[r.ctx]) {
+        const s = f.rpc[f.rpcCtx[r.ctx]];
+        s.calls++;
+        if (s.ops[r.opnum] || Object.keys(s.ops).length < 32) s.ops[r.opnum] = (s.ops[r.opnum] || 0) + 1;
+      }
+      const len = b[o + 8] | (b[o + 9] << 8);
+      if (len < 16) return;
+      o += len;
+    }
+  }
+
   function peekSMB(f, b, o, end) {   // a segment can hold several messages back to back
     for (let n = 0; n < 8 && o + 4 < end && b[o] === 0; n++) {
       const len = (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3];
-      if (len < 64) return;
+      if (len < 16) return;
       smbMessage(f, b, o, Math.min(end, o + 4 + len));
       o += 4 + len;
     }
   }
   function smbMessage(f, b, o, end) {
     const h = o + 4;
+    // SMB 3.1.1 compression header with a size no real message has: the SMBGhost exploit (CVE-2020-0796)
+    if (end - h >= 16 && b[h] === 0xfc && b[h + 1] === 0x53 && b[h + 2] === 0x4d && b[h + 3] === 0x42) {
+      const u32 = (p) => (b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24)) >>> 0;
+      const size = u32(h + 4), offset = u32(h + 12);
+      if (size > 0x1000000 || offset > size) {
+        if (!f.smb) f.smb = { ntlm: null, kerberos: false, shares: [], pipes: [] };
+        f.smb.ghost = true;
+      }
+      return;
+    }
     if (end - h < 72 || b[o] !== 0 || b[h] !== 0xfe || b[h + 1] !== 0x53 || b[h + 2] !== 0x4d || b[h + 3] !== 0x42) return;
     const cmd = b[h + 12] | (b[h + 13] << 8), body = h + 64;
     if (cmd === 1 && end - body >= 24) {                        // SESSION_SETUP
@@ -202,6 +236,12 @@
         if (!f.smb) f.smb = { ntlm: null, kerberos: false, shares: [], pipes: [] };
         f.smb.kerberos = true;
       }
+    } else if (cmd === 9 && end - body >= 16) {                 // WRITE: to a named pipe, this carries RPC
+      const at = h + (b[body + 2] | (b[body + 3] << 8));
+      if (at >= body && at < end) peekRPC(f, b, at, end);
+    } else if (cmd === 11 && end - body >= 48) {                // IOCTL: FSCTL_PIPE_TRANSCEIVE carries RPC too
+      const at = h + (b[body + 24] | (b[body + 25] << 8) | (b[body + 26] << 16));
+      if (at >= body && at < end) peekRPC(f, b, at, end);
     } else if (cmd === 5 && end - body >= 56) {                 // CREATE: on IPC$ this opens a named pipe to an RPC service
       const at = h + (b[body + 44] | (b[body + 45] << 8)), len = b[body + 46] | (b[body + 47] << 8);
       if (at < body || at + len > end || !len) return;
@@ -381,7 +421,7 @@
         s: clientIsSrc ? dst : src, sp: clientIsSrc ? dport : sport,
         first: ts, last: ts, pc: 0, ps: 0, bc: 0, bs: 0,
         syn: false, fin: false, rst: false, synack: false, peek: 0, stun: false,
-        sni: null, alpn: null, smb: null, krb: null, answered: null, kbuf: null, tls: null, ja4: null, tlsv: null, cert: null, http: null, dns: null, icmp: null, l2: frameEth, mcast: false, hello: null, early: null, quic: null, binUp: -1, binDown: -1, isn: -1, sisn: -1, server: null, opens: null, beats: null, up: 0, down: 0, login: null, user: false, start: proto !== 6 && !(proto === 17 && (sport === 443 || dport === 443)),
+        sni: null, alpn: null, dnsBig: 0, krbRep: null, rbuf: null, smb: null, rpc: null, rpcCtx: null, krb: null, answered: null, kbuf: null, tls: null, ja4: null, tlsv: null, cert: null, http: null, dns: null, icmp: null, l2: frameEth, mcast: false, hello: null, early: null, quic: null, binUp: -1, binDown: -1, isn: -1, sisn: -1, server: null, opens: null, beats: null, up: 0, down: 0, login: null, user: false, start: proto !== 6 && !(proto === 17 && (sport === 443 || dport === 443)),
       };
       idx = flows.length;
       flows.push(f);
@@ -483,12 +523,12 @@
     function keepKerberos(f, r, ts) {
       if (!r) return;
       if (!f.krb) f.krb = [];
-      if (f.krb.length < 50) f.krb.push({ t: ts, msg: r.msg, sname: r.sname, etypes: r.etypes });
+      if (f.krb.length < 50) f.krb.push({ t: ts, msg: r.msg, cname: r.cname, sname: r.sname, etypes: r.etypes });
     }
     function peekKerberos(f, proto, seq, pay, payEnd, ts) {
       if (proto === 17) return keepKerberos(f, readKerberos(b, pay, payEnd), ts);
       if (!f.kbuf) {
-        if (seq !== f.isn || payEnd - pay < 6) return;
+        if (payEnd - pay < 6 || (seq !== f.isn && !(f.isn === -1 && (b[pay + 4] === 0x6a || b[pay + 4] === 0x6c)))) return;   // or a capture that starts mid-connection
         const need = 4 + ((b[pay] << 24) | (b[pay + 1] << 16) | (b[pay + 2] << 8) | b[pay + 3]);
         if (need < 6 || need > 65536) return;
         f.kbuf = newHello(seq, Math.min(need, 16384));
@@ -499,6 +539,25 @@
       if (contiguous(h) < h.buf.length) return;
       h.done = true;
       keepKerberos(f, readKerberos(h.buf, 4, h.buf.length), ts);
+    }
+
+    // The KDC's answer, for the encryption it actually chose. Over TCP it can span packets, with the part that
+    // matters at the end, so it's put together the same way.
+    function peekKerberosReply(f, proto, seq, pay, payEnd) {
+      const keep = (r) => { if (r && r.etype !== undefined) { if (!f.krbRep) f.krbRep = []; if (f.krbRep.length < 50) f.krbRep.push({ msg: r.msg, etype: r.etype }); } };
+      if (proto === 17) return keep(readKerberosReply(b, pay, payEnd));
+      if (!f.rbuf) {
+        if (payEnd - pay < 6 || !(b[pay + 4] === 0x6b || b[pay + 4] === 0x6d)) return;
+        const need = 4 + ((b[pay] << 24) | (b[pay + 1] << 16) | (b[pay + 2] << 8) | b[pay + 3]);
+        if (need < 6 || need > 65536) return;
+        f.rbuf = newHello(seq, Math.min(need, 16384));
+      }
+      const h = f.rbuf;
+      if (h.done) return;
+      addSegment(h, seq, b.subarray(pay, payEnd));
+      if (contiguous(h) < h.buf.length) return;
+      h.done = true;
+      keep(readKerberosReply(h.buf, 4, h.buf.length));
     }
 
     function peekServer(f, seq, pay, payEnd) {
@@ -599,13 +658,22 @@
               f.dns.push({ t: ts, qname: d.qname, qtype: d.qtype, answers: [], rcode: -1, done: false });
             }
           }
+        } else if (f.sp === 88 && !c2s && (proto === 17 || proto === 6)) {
+          peekKerberosReply(f, proto, seq, pay, payEnd);
+        } else if (proto === 6 && !c2s && f.sp === 53 && !f.dnsBig && payEnd - pay >= 2) {
+          // DNS over TCP: a reply near the 64 KB limit, which only the SIGRed exploit (CVE-2020-1350) needs
+          const len = (b[pay] << 8) | b[pay + 1];
+          f.dnsBig = len >= 60000 ? len : 0;
         } else if (proto === 6 && !c2s && f.tls && f.server !== false) {
           peekServer(f, seq, pay, payEnd);
         } else if (proto === 17 && c2s && f.sp === 443) {
           peekQuic(f, pay, payEnd);
         } else if (f.sp === 88 && c2s && (proto === 17 || proto === 6)) {
           peekKerberos(f, proto, seq, pay, payEnd, ts);
-        } else if (proto === 6 && c2s && f.sp === 445 && f.peek < 40) {
+        } else if (proto === 6 && c2s && f.sp !== 445 && (f.rpcCtx || (f.peek < 40 && b[pay] === 5 && b[pay + 1] === 0))) {
+          f.peek++;
+          peekRPC(f, b, pay, payEnd);
+        } else if (proto === 6 && c2s && f.sp === 445 && f.peek < 5000) {
           f.peek++;
           peekSMB(f, b, pay, payEnd);
         } else if (proto === 6 && c2s && f.peek < 40) {
@@ -807,7 +875,7 @@
       const resolved = Array.from(names).filter(([, m]) => Array.from(m.values()).includes('dns')).map(([ip]) => ip);
       const macObj = {};
       for (const [ip, m] of macs) macObj[ip] = m;
-      for (const f of flows) { delete f.peek; delete f.kbuf; delete f.hello; delete f.early; delete f.quic; delete f.binUp; delete f.binDown; delete f.isn; delete f.sisn; delete f.server; delete f.up; delete f.down; delete f.user; if (f.beats && f.beats.length < 8) f.beats = null; }
+      for (const f of flows) { delete f.peek; delete f.kbuf; delete f.rbuf; delete f.rpcCtx; delete f.hello; delete f.early; delete f.quic; delete f.binUp; delete f.binDown; delete f.isn; delete f.sisn; delete f.server; delete f.up; delete f.down; delete f.user; if (f.beats && f.beats.length < 8) f.beats = null; }
       meta.l2 = Object.fromEntries(Array.from(l2).sort((x, y) => y[1] - x[1]));
       const arpOut = { requests: arp.requests, replies: arp.replies, gratuitous: arp.gratuitous, probes: arp.probes, hosts: arp.bind.size, conflicts: [] };
       for (const [ip, m] of arp.bind) {

@@ -55,7 +55,24 @@
     }
   }
 
-  const api = { readRequest };
+  // A KDC reply starting at o: { msg: 'AS' | 'TGS', etype } with the encryption of its enc-part (the key the client
+  // will use), or { msg: 'ERROR' }, or null.
+  function readReply(b, o, end) {
+    try {
+      const app = tlv(b, o, end);
+      if (!app) return null;
+      if (app.tag === 0x7e) return { msg: 'ERROR' };
+      if (app.tag !== 0x6b && app.tag !== 0x6d) return null;
+      const rep = kids(b, app)[0];
+      const enc = rep && rep.tag === 0x30 ? field(b, rep, 6) : null;
+      const et = enc && enc.tag === 0x30 ? field(b, enc, 0) : null;
+      return et ? { msg: app.tag === 0x6b ? 'AS' : 'TGS', etype: int(b, et) } : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  const api = { readRequest, readReply };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.StrayflowKerberos = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);

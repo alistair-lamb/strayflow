@@ -265,6 +265,36 @@ assert(verdicts(Array.from({ length: 10 }, (_, i) => echo(100 + i))).every((v) =
 assert(verdicts(Array.from({ length: 9 }, (_, i) => echo(100 + i))).every((v) => !v.tags.length), 'nine are fine');
 assert(verdicts(Array.from({ length: 10 }, (_, i) => echo(100 + i, { s: '198.51.100.' + i }))).every((v) => !v.tags.length), 'outside addresses');
 
+// Windows RPC and Kerberos, judged per client and server pair
+const rpcTo = (sp, rpc, o) => flow(Object.assign({ s: '10.0.0.2', sp, svc: sp + '/tcp', rpc }, o));
+const tagsOf = (flows) => verdicts(flows).map((v) => v.tags.map((t) => t.id));
+const kdcUp = flow({ s: '10.0.0.2', sp: 88, svc: '88/tcp', ps: 1 });
+assert(tagsOf([rpcTo(49667, { drsuapi: { calls: 2, ops: { 3: 2 } } })])[0].includes('dcsync'), 'replication from a workstation');
+assert(!tagsOf([rpcTo(49667, { drsuapi: { calls: 2, ops: { 3: 2 } } }, { c: '10.0.0.3' }), flow({ s: '10.0.0.3', sp: 88, svc: '88/tcp', ps: 1, c: '10.0.0.9' })])[0].includes('dcsync'), 'one DC replicating from another');
+assert(!tagsOf([rpcTo(49667, { drsuapi: { calls: 1, ops: { 12: 1 } } })])[0].includes('dcsync'), 'name lookups only');
+assert(tagsOf([rpcTo(49668, { netlogon: { calls: 40, ops: { 4: 20, 26: 20 } } })])[0].includes('zerologon'));
+assert(!tagsOf([rpcTo(49668, { netlogon: { calls: 2, ops: { 4: 1, 26: 1 } } })])[0].includes('zerologon'), 'one secure channel');
+assert(tagsOf([rpcTo(445, { spoolss: { calls: 1, ops: { 65: 1 } } }), kdcUp])[0].includes('printer-bug'), 'spooler on a DC');
+assert(tagsOf([rpcTo(445, { spoolss: { calls: 1, ops: { 65: 1 } } }), flow({ c: '10.0.0.2', s: '10.0.0.5', sp: 445, svc: '445/tcp' })])[0].includes('spooler-callback'));
+assert.deepStrictEqual(tagsOf([rpcTo(445, { spoolss: { calls: 1, ops: { 65: 1 } } })]), [[]], 'a print server, no callback seen');
+assert(tagsOf([rpcTo(49683, { svcctl: { calls: 3, ops: { 12: 1 } } }), rpcTo(445, null, { smb: { ntlm: null, kerberos: true, shares: ['ADMIN$'], pipes: [] } })]).every((t) => t.includes('remote-service') && t.includes('admin-share')), 'a PsExec hop reads as one story');
+assert(tagsOf([rpcTo(49670, { 'wmi-login': { calls: 1, ops: {} } })])[0].includes('remote-wmi'));
+assert(tagsOf([rpcTo(135, { 'dcom-activate': { calls: 1, ops: {} } }), rpcTo(50000, { idispatch: { calls: 3, ops: {} } })])[1].includes('remote-dcom'));
+assert(!tagsOf([rpcTo(135, { 'dcom-activate': { calls: 1, ops: {} } })])[0].includes('remote-dcom'), 'activation alone is everyday Windows');
+assert(tagsOf([rpcTo(135, { epm: { calls: 60, ops: { 2: 60 } } })])[0].includes('rpc-scan'));
+assert(tagsOf([rpcTo(445, { samr: { calls: 3, ops: { 58: 1 } } })])[0].includes('remote-pwd-reset'));
+const asReq = (cname, etypes) => ({ t: 0, msg: 'AS', cname, sname: 'krbtgt/CORP', etypes });
+assert(tagsOf([flow({ s: '10.0.0.2', sp: 88, svc: '88/udp', proto: 17, krb: 'abcdefgh'.split('').map((u) => asReq(u, [18, 17, 23])) })])[0].includes('kerb-spray'));
+assert(!tagsOf([flow({ s: '10.0.0.2', sp: 88, svc: '88/udp', proto: 17, krb: 'abcdefg'.split('').map((u) => asReq(u, [18, 17, 23])) })])[0].includes('kerb-spray'), 'seven accounts');
+assert(tagsOf([flow({ s: '10.0.0.2', sp: 88, svc: '88/tcp', krb: [asReq('bob', [23])] })])[0].includes('rc4-logon'), 'overpass the hash');
+assert(tagsOf([flow({ s: '10.0.0.2', sp: 88, svc: '88/tcp', krb: [asReq('bob', [18, 17, 23])], krbRep: [{ msg: 'AS', etype: 23 }] })])[0].includes('rc4-downgrade'), 'Skeleton Key');
+assert.deepStrictEqual(tagsOf([flow({ s: '10.0.0.2', sp: 88, svc: '88/tcp', krb: [asReq('bob', [18, 17, 23])], krbRep: [{ msg: 'AS', etype: 18 }] })]), [[]], 'an ordinary AES logon');
+assert(tagsOf([rpcTo(445, null, { smb: { ntlm: null, kerberos: false, shares: [], pipes: [], ghost: true } })])[0].includes('smbghost'));
+assert(tagsOf([flow({ s: '8.8.8.8', sp: 53, svc: '53/tcp', dnsBig: 65526 })], named)[0].includes('sigred'));
+// DNS tunneling counts lookups across every resolver a client uses, and TXT needs fewer names
+const split = Array.from({ length: 12 }, (_, i) => dnsTo([['l.' + i + '.ns.tunnel-c2.pl', 'TXT']], { s: i % 2 ? '192.168.1.1' : '8.8.8.8', first: i }));
+assert(tagsOf(split).every((t) => t.includes('dns-tunnel')), 'twelve TXT names over two resolvers');
+
 // score
 const judge = judge1;
 assert.deepStrictEqual([judge([flow()], named).score, judge([flow()], named).level], [0, 'low']);
