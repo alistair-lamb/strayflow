@@ -648,6 +648,68 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
   root.StrayflowCert = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);
 
+/* strayflow Kerberos — reads the ticket requests a client sends its domain controller (AS-REQ and TGS-REQ).
+ * Kerberos isn't encrypted on the wire, so which service a client asked a ticket for, and which encryption it would
+ * take, are plain to see. Runs in the browser and under Node.
+ * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow */
+(function (root) {
+  'use strict';
+
+  // One DER value at p: { tag, from, to } where from..to is its content, or null if it doesn't fit before end.
+  function tlv(b, p, end) {
+    if (p + 2 > end) return null;
+    const tag = b[p];
+    let len = b[p + 1], q = p + 2;
+    if (len & 0x80) {
+      const n = len & 0x7f;
+      if (n < 1 || n > 3 || q + n > end) return null;
+      len = 0;
+      for (let i = 0; i < n; i++) len = len * 256 + b[q + i];
+      q += n;
+    }
+    return q + len > end ? null : { tag, from: q, to: q + len };
+  }
+  function kids(b, v) {
+    const out = [];
+    for (let p = v.from; p < v.to;) { const k = tlv(b, p, v.to); if (!k) break; out.push(k); p = k.to; }
+    return out;
+  }
+  const field = (b, seq, n) => { const k = kids(b, seq).find((x) => x.tag === (0xa0 | n)); return k ? kids(b, k)[0] : null; };
+  const text = (b, v) => String.fromCharCode.apply(null, b.subarray(v.from, Math.min(v.to, v.from + 256)));
+  function int(b, v) {
+    let n = b[v.from] & 0x80 ? -1 : 0;
+    for (let i = v.from; i < v.to && i < v.from + 4; i++) n = n * 256 + b[i];
+    return n | 0;
+  }
+  const principal = (b, v) => (v ? kids(b, field(b, v, 1) || { from: 0, to: 0 }).map((s) => text(b, s)).join('/') : null);
+
+  // A KDC request starting at o: { msg: 'AS' | 'TGS', realm, cname, sname, etypes }, or null.
+  function readRequest(b, o, end) {
+    try {
+      const app = tlv(b, o, end);
+      if (!app || (app.tag !== 0x6a && app.tag !== 0x6c)) return null;
+      const req = kids(b, app)[0];
+      if (!req || req.tag !== 0x30) return null;
+      const body = field(b, req, 4);
+      if (!body || body.tag !== 0x30) return null;
+      const realm = field(b, body, 2), et = field(b, body, 8);
+      return {
+        msg: app.tag === 0x6a ? 'AS' : 'TGS',
+        realm: realm ? text(b, realm) : null,
+        cname: principal(b, field(b, body, 1)),
+        sname: principal(b, field(b, body, 3)),
+        etypes: et ? kids(b, et).slice(0, 20).map((v) => int(b, v)) : [],
+      };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  const api = { readRequest };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.StrayflowKerberos = api;
+})(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);
+
 /*
  * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow
  *
@@ -673,6 +735,7 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
   const { readInitial } = root.StrayflowQuic || require('./quic.js');
   const { readServer } = root.StrayflowCert || require('./cert.js');
   const { ja4 } = root.StrayflowJA4 || require('./ja4.js');
+  const { readRequest: readKerberos } = root.StrayflowKerberos || require('./kerberos.js');
 
   const SERVICE_PORTS = new Set([
     20, 21, 22, 23, 25, 53, 67, 68, 69, 80, 81, 88, 110, 111, 119, 123, 135, 137, 138, 139,
@@ -957,7 +1020,7 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
         s: clientIsSrc ? dst : src, sp: clientIsSrc ? dport : sport,
         first: ts, last: ts, pc: 0, ps: 0, bc: 0, bs: 0,
         syn: false, fin: false, rst: false, synack: false, peek: 0, stun: false,
-        sni: null, alpn: null, tls: null, ja4: null, tlsv: null, cert: null, http: null, dns: null, icmp: null, l2: frameEth, mcast: false, hello: null, early: null, quic: null, binUp: -1, binDown: -1, isn: -1, sisn: -1, server: null, opens: null, beats: null, up: 0, down: 0, login: null, user: false, start: proto !== 6 && !(proto === 17 && (sport === 443 || dport === 443)),
+        sni: null, alpn: null, krb: null, kbuf: null, tls: null, ja4: null, tlsv: null, cert: null, http: null, dns: null, icmp: null, l2: frameEth, mcast: false, hello: null, early: null, quic: null, binUp: -1, binDown: -1, isn: -1, sisn: -1, server: null, opens: null, beats: null, up: 0, down: 0, login: null, user: false, start: proto !== 6 && !(proto === 17 && (sport === 443 || dport === 443)),
       };
       idx = flows.length;
       flows.push(f);
@@ -1054,6 +1117,29 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
     }
 
     // The server's side, up to its certificate. tlsv is the version it picked.
+    // Kerberos ticket requests. Over TCP each one carries a 4-byte length first, and a request with a ticket inside
+    // (TGS-REQ) often spans two packets, so it's put together the way a ClientHello is.
+    function keepKerberos(f, r, ts) {
+      if (!r) return;
+      if (!f.krb) f.krb = [];
+      if (f.krb.length < 50) f.krb.push({ t: ts, msg: r.msg, sname: r.sname, etypes: r.etypes });
+    }
+    function peekKerberos(f, proto, seq, pay, payEnd, ts) {
+      if (proto === 17) return keepKerberos(f, readKerberos(b, pay, payEnd), ts);
+      if (!f.kbuf) {
+        if (seq !== f.isn || payEnd - pay < 6) return;
+        const need = 4 + ((b[pay] << 24) | (b[pay + 1] << 16) | (b[pay + 2] << 8) | b[pay + 3]);
+        if (need < 6 || need > 65536) return;
+        f.kbuf = newHello(seq, Math.min(need, 16384));
+      }
+      const h = f.kbuf;
+      if (h.done) return;
+      addSegment(h, seq, b.subarray(pay, payEnd));
+      if (contiguous(h) < h.buf.length) return;
+      h.done = true;
+      keepKerberos(f, readKerberos(h.buf, 4, h.buf.length), ts);
+    }
+
     function peekServer(f, seq, pay, payEnd) {
       if (!f.server) {
         const opens = payEnd - pay > 5 && b[pay] === 0x16 && b[pay + 1] === 0x03 && b[pay + 5] === 0x02;
@@ -1149,6 +1235,8 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
           peekServer(f, seq, pay, payEnd);
         } else if (proto === 17 && c2s && f.sp === 443) {
           peekQuic(f, pay, payEnd);
+        } else if (f.sp === 88 && c2s && (proto === 17 || proto === 6)) {
+          peekKerberos(f, proto, seq, pay, payEnd, ts);
         } else if (proto === 6 && c2s && f.peek < 40) {
           f.peek++;
           if (peekHello(f, seq, pay, payEnd)) { /* part of a ClientHello */ } else {
@@ -1348,7 +1436,7 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
       const resolved = Array.from(names).filter(([, m]) => Array.from(m.values()).includes('dns')).map(([ip]) => ip);
       const macObj = {};
       for (const [ip, m] of macs) macObj[ip] = m;
-      for (const f of flows) { delete f.peek; delete f.hello; delete f.early; delete f.quic; delete f.binUp; delete f.binDown; delete f.isn; delete f.sisn; delete f.server; delete f.up; delete f.down; delete f.user; if (f.beats && f.beats.length < 8) f.beats = null; }
+      for (const f of flows) { delete f.peek; delete f.kbuf; delete f.hello; delete f.early; delete f.quic; delete f.binUp; delete f.binDown; delete f.isn; delete f.sisn; delete f.server; delete f.up; delete f.down; delete f.user; if (f.beats && f.beats.length < 8) f.beats = null; }
       meta.l2 = Object.fromEntries(Array.from(l2).sort((x, y) => y[1] - x[1]));
       const arpOut = { requests: arp.requests, replies: arp.replies, gratuitous: arp.gratuitous, probes: arp.probes, hosts: arp.bind.size, conflicts: [] };
       for (const [ip, m] of arp.bind) {
@@ -1444,6 +1532,7 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
     out.icmp = orNull(f.icmp, (v) => map(v, num));
     out.http = orNull(f.http, (v) => list(v, (h) => { h = obj(h); return { t: num(h.t), method: String(h.method), host: str(h.host), uri: String(h.uri), ua: str(h.ua), cut: !!h.cut }; }));
     out.dns = orNull(f.dns, (v) => list(v, (q) => { q = obj(q); return { t: num(q.t), qname: String(q.qname), qtype: String(q.qtype), answers: list(q.answers, String), rcode: num(q.rcode), done: !!q.done }; }));
+    out.krb = orNull(f.krb, (v) => list(v, (k) => { k = obj(k); return { t: num(k.t), msg: k.msg === 'AS' ? 'AS' : 'TGS', sname: str(k.sname), etypes: list(k.etypes, num, 20) }; }, 50));
     out.cert = orNull(f.cert, (v) => { v = obj(v); return { subject: String(v.subject), issuer: String(v.issuer), self: !!v.self, from: orNull(v.from, num), to: orNull(v.to, num), names: list(v.names, String, 50), sha256: hexOnly(v.sha256), sha1: hexOnly(v.sha1) }; });
     return out;
   }
@@ -1978,7 +2067,7 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
   // Threat lists only ever add: no list knows everything, so behavior alone can still reach 100.
   const KNOWN = { 'known-cert': 60, 'known-bad': 40, 'bad-network': 30 };
   const POINTS = {
-    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30, 'admin-sweep': 40, 'port-scan': 35, 'brute-force': 35,
+    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30, 'admin-sweep': 40, 'port-scan': 35, 'brute-force': 35, kerberoast: 45,
     heartbeat: 25, periodic: 20, jittered: 20, 'no-sni': 20, 'tls-port': 15, upload: 15, 'old-browser': 15, 'script-ua': 10, 'same-size': 10, http: 10,
   };
   const HIGH = 60, MEDIUM = 40;
@@ -2313,6 +2402,18 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
   // is a fresh connection that's over in seconds. A real login keeps its session open, or opens a handful.
   const LOGIN = new Set([21, 22, 23, 25, 110, 143, 389, 445, 465, 587, 993, 995, 1433, 3306, 3389, 5432, 5900, 5985, 5986]);
   const GUESSES = 20;
+
+  // Kerberoasting: asking the domain controller for tickets to several service accounts, and only taking the old RC4
+  // encryption, whose tickets crack offline. Windows asks for AES first; tools like Rubeus and Impacket's
+  // GetUserSPNs ask for RC4. Renewing the logon ticket itself (krbtgt) doesn't count.
+  const ROASTS = 3;
+  const weak = (etypes) => etypes.some((e) => e === 23 || e === 24) && !etypes.some((e) => e === 17 || e === 18);
+  function kerberoast(c) {
+    if (c.sp !== 88) return null;
+    const spns = new Set();
+    for (const f of c.flows) for (const k of f.krb || []) if (k.msg === 'TGS' && k.sname && !/^krbtgt\//i.test(k.sname) && weak(k.etypes)) spns.add(k.sname);
+    return spns.size >= ROASTS ? { services: spns.size, examples: Array.from(spns).slice(0, 3) } : null;
+  }
   function bruteForce(c) {
     if (c.proto !== 6 || !LOGIN.has(c.sp)) return null;
     const short = c.flows.filter((f) => f.last - f.first < 10 && f.bc + f.bs < 20000);
@@ -2395,6 +2496,8 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
     if (leak) tags.push({ id: 'dns-tunnel', warn: true, ...leak });
     const nx = nxBurst(c, ctx);
     if (nx) tags.push({ id: 'nx-burst', warn: true, ...nx });
+    const roast = kerberoast(c);
+    if (roast) tags.push({ id: 'kerberoast', warn: true, ...roast });
     const guesses = c.grp ? null : bruteForce(c);
     if (guesses) tags.push({ id: 'brute-force', warn: true, ...guesses });
     if (spread && !c.grp && c.proto === 6) {
@@ -4498,6 +4601,7 @@ zzux.com
     'nx-burst': (t, g) => g.domains + ' domains that don\'t exist, like ' + g.examples[0],
     'admin-sweep': (t, g) => 'admin ports on ' + g.hosts + ' inside machines',
     'port-scan': (t, g) => g.ports + ' ports tried on this server',
+    kerberoast: (t, g) => 'RC4 tickets for ' + g.services + ' services, like ' + g.examples[0],
     'brute-force': (t, g) => g.tries + ' short login attempts',
     'new-cert': (t, g) => 'certificate issued ' + (g.age < 86400 ? 'under a day' : Math.floor(g.age / 86400) + (g.age < 172800 ? ' day' : ' days')) + ' earlier',
     'no-sni': () => 'TLS, no SNI',
@@ -4533,6 +4637,7 @@ zzux.com
     'nx-burst': 'Lots of lookups for domains that don\'t exist. Malware with a domain generation algorithm tries made-up names until it finds its server.',
     'admin-sweep': 'This machine reached SMB, RDP, WinRM, SSH or similar on many other machines inside the network. That\'s how attackers spread, and how admins work, so check which it is.',
     'port-scan': 'One client tried many ports on one server, the way a port scan does.',
+    kerberoast: 'Asked the domain controller for tickets to several service accounts, taking only the old RC4 encryption. Those tickets can be cracked offline for the accounts\' passwords (Kerberoasting).',
     'brute-force': 'Many quick, small sessions to a login service, the way password guessing and spraying tools work.',
     'new-cert': 'The certificate was issued less than three days before this traffic, on a site that isn\'t on the popular list. Fresh command servers often look like this, though some real sites renew that often too.',
     'no-sni': 'The client never said which site it wanted. Browsers almost always do.',

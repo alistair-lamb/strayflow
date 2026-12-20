@@ -25,6 +25,7 @@ html = html
   .replace('<!--QUIC-->', () => safe(r('./src/quic.js')))
   .replace('<!--JA4-->', () => safe(r('./src/ja4.js')))
   .replace('<!--CERT-->', () => safe(r('./src/cert.js')))
+  .replace('<!--KERBEROS-->', () => safe(r('./src/kerberos.js')))
   .replace('<!--PARSER-->', () => safe(r('./src/parser.js')))
   .replace('<!--SESSION-->', () => safe(r('./src/session.js')))
   .replace('<!--ZEEK-->', () => safe(r('./src/zeek.js')))

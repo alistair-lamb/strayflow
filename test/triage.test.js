@@ -216,6 +216,17 @@ assert(!guessed(tries(20, { sp: 8080, svc: '8080/tcp' })), 'not a login service'
 assert(!guessed(tries(20, { bs: 5e6 })), 'big transfers');
 assert(!guessed(tries(20).map((f, i) => Object.assign(f, { last: f.first + (i < 10 ? 1 : 600) }))), 'mostly real sessions');
 
+// Kerberoasting
+const kdc = (reqs) => flow({ s: '10.0.0.2', sp: 88, svc: '88/tcp', krb: reqs.map(([sname, etypes]) => ({ t: 0, msg: 'TGS', sname, etypes })) });
+const spn = (n) => 'MSSQLSvc/sql' + n + '.corp.local:1433';
+const roasted = judge1([kdc([1, 2, 3].map((n) => [spn(n), [23]]))]);
+assert.deepStrictEqual(roasted.tags.map((t) => t.id), ['kerberoast']);
+assert.deepStrictEqual([roasted.tags[0].services, roasted.level], [3, 'medium']);
+assert.deepStrictEqual(ids([kdc([1, 2].map((n) => [spn(n), [23]]))]), [], 'two are not enough');
+assert.deepStrictEqual(ids([kdc([1, 2, 3].map((n) => [spn(n), [18, 17, 23, 24, -135]]))]), [], 'Windows asking for AES first');
+assert.deepStrictEqual(ids([kdc([1, 2, 3].map((n) => ['krbtgt/CORP' + n, [23]]))]), [], 'renewing the logon ticket');
+assert.deepStrictEqual(ids([kdc([1, 1, 1].map((n) => [spn(n), [23]]))]), [], 'one service, asked three times');
+
 // score
 const judge = judge1;
 assert.deepStrictEqual([judge([flow()], named).score, judge([flow()], named).level], [0, 'low']);

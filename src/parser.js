@@ -23,6 +23,7 @@
   const { readInitial } = root.StrayflowQuic || require('./quic.js');
   const { readServer } = root.StrayflowCert || require('./cert.js');
   const { ja4 } = root.StrayflowJA4 || require('./ja4.js');
+  const { readRequest: readKerberos } = root.StrayflowKerberos || require('./kerberos.js');
 
   const SERVICE_PORTS = new Set([
     20, 21, 22, 23, 25, 53, 67, 68, 69, 80, 81, 88, 110, 111, 119, 123, 135, 137, 138, 139,
@@ -307,7 +308,7 @@
         s: clientIsSrc ? dst : src, sp: clientIsSrc ? dport : sport,
         first: ts, last: ts, pc: 0, ps: 0, bc: 0, bs: 0,
         syn: false, fin: false, rst: false, synack: false, peek: 0, stun: false,
-        sni: null, alpn: null, tls: null, ja4: null, tlsv: null, cert: null, http: null, dns: null, icmp: null, l2: frameEth, mcast: false, hello: null, early: null, quic: null, binUp: -1, binDown: -1, isn: -1, sisn: -1, server: null, opens: null, beats: null, up: 0, down: 0, login: null, user: false, start: proto !== 6 && !(proto === 17 && (sport === 443 || dport === 443)),
+        sni: null, alpn: null, krb: null, kbuf: null, tls: null, ja4: null, tlsv: null, cert: null, http: null, dns: null, icmp: null, l2: frameEth, mcast: false, hello: null, early: null, quic: null, binUp: -1, binDown: -1, isn: -1, sisn: -1, server: null, opens: null, beats: null, up: 0, down: 0, login: null, user: false, start: proto !== 6 && !(proto === 17 && (sport === 443 || dport === 443)),
       };
       idx = flows.length;
       flows.push(f);
@@ -404,6 +405,29 @@
     }
 
     // The server's side, up to its certificate. tlsv is the version it picked.
+    // Kerberos ticket requests. Over TCP each one carries a 4-byte length first, and a request with a ticket inside
+    // (TGS-REQ) often spans two packets, so it's put together the way a ClientHello is.
+    function keepKerberos(f, r, ts) {
+      if (!r) return;
+      if (!f.krb) f.krb = [];
+      if (f.krb.length < 50) f.krb.push({ t: ts, msg: r.msg, sname: r.sname, etypes: r.etypes });
+    }
+    function peekKerberos(f, proto, seq, pay, payEnd, ts) {
+      if (proto === 17) return keepKerberos(f, readKerberos(b, pay, payEnd), ts);
+      if (!f.kbuf) {
+        if (seq !== f.isn || payEnd - pay < 6) return;
+        const need = 4 + ((b[pay] << 24) | (b[pay + 1] << 16) | (b[pay + 2] << 8) | b[pay + 3]);
+        if (need < 6 || need > 65536) return;
+        f.kbuf = newHello(seq, Math.min(need, 16384));
+      }
+      const h = f.kbuf;
+      if (h.done) return;
+      addSegment(h, seq, b.subarray(pay, payEnd));
+      if (contiguous(h) < h.buf.length) return;
+      h.done = true;
+      keepKerberos(f, readKerberos(h.buf, 4, h.buf.length), ts);
+    }
+
     function peekServer(f, seq, pay, payEnd) {
       if (!f.server) {
         const opens = payEnd - pay > 5 && b[pay] === 0x16 && b[pay + 1] === 0x03 && b[pay + 5] === 0x02;
@@ -499,6 +523,8 @@
           peekServer(f, seq, pay, payEnd);
         } else if (proto === 17 && c2s && f.sp === 443) {
           peekQuic(f, pay, payEnd);
+        } else if (f.sp === 88 && c2s && (proto === 17 || proto === 6)) {
+          peekKerberos(f, proto, seq, pay, payEnd, ts);
         } else if (proto === 6 && c2s && f.peek < 40) {
           f.peek++;
           if (peekHello(f, seq, pay, payEnd)) { /* part of a ClientHello */ } else {
@@ -698,7 +724,7 @@
       const resolved = Array.from(names).filter(([, m]) => Array.from(m.values()).includes('dns')).map(([ip]) => ip);
       const macObj = {};
       for (const [ip, m] of macs) macObj[ip] = m;
-      for (const f of flows) { delete f.peek; delete f.hello; delete f.early; delete f.quic; delete f.binUp; delete f.binDown; delete f.isn; delete f.sisn; delete f.server; delete f.up; delete f.down; delete f.user; if (f.beats && f.beats.length < 8) f.beats = null; }
+      for (const f of flows) { delete f.peek; delete f.kbuf; delete f.hello; delete f.early; delete f.quic; delete f.binUp; delete f.binDown; delete f.isn; delete f.sisn; delete f.server; delete f.up; delete f.down; delete f.user; if (f.beats && f.beats.length < 8) f.beats = null; }
       meta.l2 = Object.fromEntries(Array.from(l2).sort((x, y) => y[1] - x[1]));
       const arpOut = { requests: arp.requests, replies: arp.replies, gratuitous: arp.gratuitous, probes: arp.probes, hosts: arp.bind.size, conflicts: [] };
       for (const [ip, m] of arp.bind) {
