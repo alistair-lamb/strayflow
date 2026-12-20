@@ -84,6 +84,7 @@ The score adds up a conversation's tags and stops at 100. Click a conversation t
 | `clear-login` | 40 | a password went to a public mail or FTP server unencrypted (SMTP or POP3 AUTH, FTP USER and PASS, IMAP LOGIN) |
 | `no-ua` | 40 | an HTTP request to a public server didn't say what sent it, judged only when its headers were captured whole. Operating systems' own connectivity checks (Windows, Apple, Android, Firefox, Ubuntu) don't count |
 | `admin-sweep` | 40 | one inside machine reached remote-admin ports (SMB, RPC, RDP, WinRM, SSH, Telnet, VNC) on 8 or more other inside machines, the way an attacker spreads. Admins do this too |
+| `icmp-tunnel` | 35 | 20 or more pings to one address that average over 200 bytes, or add up to over 50 KB. An ordinary ping carries 32 to 56 bytes |
 | `brute-force` | 35 | one client opened 20 or more short (under 10 s), small sessions to a login service on one server: SSH, RDP, SMB, FTP, Telnet, mail, LDAP, VNC, WinRM or a database |
 | `port-scan` | 35 | one client tried 50 or more TCP ports on one server |
 | `no-dns` | 35 | a public IP is contacted without looking up a name first, or an HTTP request names the bare IP as its host. Not counted for public DNS resolvers like 1.1.1.1 or for video calls (STUN) |

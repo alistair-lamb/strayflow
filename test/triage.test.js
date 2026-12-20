@@ -235,6 +235,14 @@ assert(verdicts([answer('10.0.0.66', 'wpad')]).every((v) => v.tags.some((g) => g
 assert(verdicts([answer('10.0.0.7', 'laptop7'), answer('10.0.0.7', 'laptop7', { s: '10.0.0.40' })]).every((v) => !v.tags.length), 'a machine answering for itself');
 assert(verdicts(['a1', 'b22', 'c333'].map((n, i) => answer('10.0.0.' + (70 + i), n))).every((v) => !v.tags.length), 'three machines, one name each');
 
+// a connection hidden in pings
+const pings = (n, size, o) => [flow(Object.assign({ proto: 1, sp: 0, svc: 'icmp', icmp: { 8: n, 0: n }, pc: n, ps: n, bc: n * size, bs: n * size }, o))];
+assert.deepStrictEqual(judge1(pings(30, 500), named).tags.find((t) => t.id === 'icmp-tunnel'), { id: 'icmp-tunnel', warn: true, echoes: 30, avg: 500, points: 35 });
+assert(!ids(pings(30, 98), named).includes('icmp-tunnel'), 'ordinary pings');
+assert(!ids(pings(19, 1400), named).includes('icmp-tunnel'), 'a short MTU test');
+assert(ids(pings(600, 98), named).includes('icmp-tunnel'), 'small, but adds up');
+assert(!ids(pings(30, 500, { icmp: { 0: 30 } }), named).includes('icmp-tunnel'), 'only replies');
+
 // score
 const judge = judge1;
 assert.deepStrictEqual([judge([flow()], named).score, judge([flow()], named).level], [0, 'low']);

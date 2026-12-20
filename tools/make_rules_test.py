@@ -1,4 +1,4 @@
-"""Synthetic capture for the network-behavior rules (dns-tunnel, nx-burst, admin-sweep, port-scan, kerberoast, name-poison), plus a host doing
+"""Synthetic capture for the network-behavior rules (dns-tunnel, nx-burst, admin-sweep, port-scan, kerberoast, name-poison, icmp-tunnel), plus a host doing
 nothing unusual. Run from the repo root: python3 tools/make_rules_test.py test/rules.pcap
 Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow"""
 import random, struct, sys
@@ -83,6 +83,12 @@ for i, n in enumerate(["fileserv", "printr", "sharpoint"]):
 udp(T0 + 95, VICTIM, 137, "192.168.50.255", 137, struct.pack("!HHHHHH", 77, 0x0110, 1, 0, 0, 0) + name(nb_encode("wpad")) + struct.pack("!HH", 0x20, 1))
 udp(T0 + 95.01, EVIL, 137, VICTIM, 137, nbns_answer(77, "wpad", EVIL))
 udp(T0 + 96, VICTIM, 60010, "224.0.0.252", 5355, q(99, "laptop17", 1)); udp(T0 + 96.01, "192.168.50.17", 5355, VICTIM, 60010, llmnr_answer(99, "laptop17", "192.168.50.17"))
+# 8. A shell inside pings: 40 echo requests and replies carrying 600 bytes each. Ordinary pings from .14 don't count.
+def ping(t, s, d, typ, seq, size): emit(t, s, d, 1, struct.pack("!BBHHH", typ, 0, 0, 0x4242, seq) + bytes(size))
+for i in range(40):
+    ping(T0 + 100 + i * .5, "192.168.50.18", "203.0.113.50", 8, i, 600); ping(T0 + 100.05 + i * .5, "203.0.113.50", "192.168.50.18", 0, i, 600)
+for i in range(4):
+    ping(T0 + 110 + i, "192.168.50.14", "8.8.8.8", 8, i, 56); ping(T0 + 110.02 + i, "8.8.8.8", "192.168.50.14", 0, i, 56)
 # 5. ordinary: a few lookups, two typos, SMB to the NAS only
 for i, n in enumerate(["www.example.org", "mail.example.org", "api.example.org"]):
     lookup(T0 + 80 + i, "192.168.50.14", n, ip="198.51.100.%d" % (10 + i))

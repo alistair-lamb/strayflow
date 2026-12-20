@@ -10,7 +10,7 @@
   // Threat lists only ever add: no list knows everything, so behavior alone can still reach 100.
   const KNOWN = { 'known-cert': 60, 'known-bad': 40, 'bad-network': 30 };
   const POINTS = {
-    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30, 'admin-sweep': 40, 'port-scan': 35, 'brute-force': 35, kerberoast: 45, 'name-poison': 45,
+    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30, 'admin-sweep': 40, 'port-scan': 35, 'brute-force': 35, kerberoast: 45, 'name-poison': 45, 'icmp-tunnel': 35,
     heartbeat: 25, periodic: 20, jittered: 20, 'no-sni': 20, 'tls-port': 15, upload: 15, 'old-browser': 15, 'script-ua': 10, 'same-size': 10, http: 10,
   };
   const HIGH = 60, MEDIUM = 40;
@@ -354,6 +354,18 @@
   // LLMNR and NetBIOS poisoning (Responder, Inveigh): one machine answering local name lookups for many different
   // names, or for "wpad", so others send it their logins. A machine normally only answers for its own name.
   const POISONED = 3;
+
+  // Data carried inside pings (icmpsh, ptunnel, icmptunnel): lots of echo requests that are big, or add up to a lot.
+  // An ordinary ping sends 32 to 56 bytes of filler.
+  const ECHOES = 20;
+  function icmpTunnel(c) {
+    if (c.proto !== 1 && c.proto !== 58) return null;
+    let echoes = 0, pc = 0;
+    for (const f of c.flows) { echoes += (f.icmp && (f.icmp[8] || f.icmp[128])) || 0; pc += f.pc || 0; }
+    if (echoes < ECHOES || !pc) return null;
+    const avg = Math.round(c.bc / pc);
+    return avg > 200 || c.bc + c.bs > 50e3 ? { echoes, avg } : null;
+  }
   function poisoners(convs) {
     const by = new Map();
     for (const c of convs.values()) for (const f of c.flows) for (const a of f.answered || []) {
@@ -455,6 +467,8 @@
     if (nx) tags.push({ id: 'nx-burst', warn: true, ...nx });
     const liar = poison && c.flows.map((f) => (f.answered || []).find((a) => poison.has(a.by))).find(Boolean);
     if (liar) tags.push({ id: 'name-poison', warn: true, by: liar.by, via: liar.via, names: poison.get(liar.by).length, examples: poison.get(liar.by).slice(0, 3) });
+    const ping = c.grp ? null : icmpTunnel(c);
+    if (ping) tags.push({ id: 'icmp-tunnel', warn: true, ...ping });
     const roast = kerberoast(c);
     if (roast) tags.push({ id: 'kerberoast', warn: true, ...roast });
     const guesses = c.grp ? null : bruteForce(c);
