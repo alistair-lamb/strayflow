@@ -92,6 +92,8 @@ The score adds up a conversation's tags and stops at 100. Click a conversation t
 | `nx-burst` | 30 | plain DNS got "no such domain" back for 10 or more different domains, the way malware with a domain generation algorithm (DGA) hunts for its server. Single-label names, local names and popular domains don't count |
 | `ntlm-spread` | 30 | one machine signed in over SMB with NTLM to 5 or more others, the pattern of pass the hash. Domain machines normally use Kerberos. Only visible while SMB isn't encrypted |
 | `admin-share` | 30 | a client opened C$, ADMIN$ or another hidden admin share on another machine, the way PsExec and its relatives start programs remotely |
+| `remote-service` | 30 | a client opened the Service Control Manager's pipe (svcctl) on another machine over SMB, the way PsExec, Impacket and Cobalt Strike start code remotely |
+| `remote-task` | 30 | a client opened the task scheduler's pipe (atsvc) on another machine |
 | `same-path` | 30 | one client asked three or more sites for the same page, the way FormBook hides among decoys |
 | `plain-443` | 30 | something other than TLS on port 443 |
 | `dyn-dns` | 30 | the destination has a dynamic DNS or tunnel name |
@@ -108,6 +110,10 @@ The score adds up a conversation's tags and stops at 100. Click a conversation t
 | `script-ua` | 10 | the user agent is a scripting tool or library, like curl, Python or PowerShell |
 | `same-size` | 10 | nearly every session sent the same small amount |
 | `http` | 10 | HTTP in the clear |
+| `share-enum` | 5 | context: a client asked another machine for its share list (srvsvc) |
+| `account-enum` | 5 | context: a client asked about users and groups (samr), the way BloodHound and `net user /domain` do |
+| `remote-registry` | 5 | context: a client used the remote registry (winreg) |
+| `ping-sweep` | 5 | context: one machine pinged 10 or more inside machines |
 | `known-cert` | 60 | the certificate is on a list of malware servers' certificates |
 | `known-bad` | 40 | the address or name was used by malware around the time of the capture |
 | `bad-network` | 30 | the address is in a network Spamhaus lists as run or hijacked by criminals |

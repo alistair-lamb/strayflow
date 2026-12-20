@@ -1,4 +1,5 @@
-"""Synthetic capture for the network-behavior rules (dns-tunnel, nx-burst, admin-sweep, port-scan, kerberoast, name-poison, icmp-tunnel, ntlm-spread, admin-share), plus a host doing
+"""Synthetic capture for the network-behavior rules (dns-tunnel, nx-burst, admin-sweep, port-scan, kerberoast, name-poison, icmp-tunnel, ntlm-spread, admin-share,
+remote-service, share-enum, account-enum), plus a host doing
 nothing unusual. Run from the repo root: python3 tools/make_rules_test.py test/rules.pcap
 Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow"""
 import random, struct, sys
@@ -102,12 +103,16 @@ def ntlm_auth(domain, user, ws):
     hdr = b"NTLMSSP\x00" + struct.pack("<I", 3) + fld(b"", off) + fld(nt, off + len(d) + len(u) + len(w)) + fld(d, off) + fld(u, off + len(d)) + fld(w, off + len(d) + len(u)) + fld(b"", off) + struct.pack("<I", 0xE2888215)
     return hdr + d + u + w + nt
 def session_setup(blob): return struct.pack("<HBBIIHHQ", 25, 0, 1, 0, 0, 64 + 24, len(blob), 0) + blob
+def create(name):   # SMB2 CREATE of a named pipe
+    n = u16(name)
+    return struct.pack("<HBBIQQIIIIIHHII", 57, 0, 0, 2, 0, 0, 0x0012019F, 0, 7, 1, 0, 64 + 56, len(n), 0, 0) + n
 def tree_connect(path): p = u16(path); return struct.pack("<HHHH", 9, 0, 64 + 8, len(p)) + p
 for h in range(6):
     c, s, sp = "192.168.50.19", "192.168.50.%d" % (120 + h), 54000 + h
     t = T0 + 105 + h
     a = smb2(1, session_setup(ntlm_auth("CORP", "svc_backup", "WS19")), 2)
     tc = smb2(3, tree_connect("\\\\192.168.50.%d\\%s" % (120 + h, "ADMIN$" if h == 0 else "IPC$")), 3)
+    tc += b"".join(smb2(5, create(p), 4 + k) for k, p in enumerate({0: ["svcctl"], 1: ["srvsvc", "samr"]}.get(h, [])))
     tcp(t, c, sp, s, 445, 1000, 0, 0x02); tcp(t + .001, s, 445, c, sp, 7000, 1001, 0x12); tcp(t + .002, c, sp, s, 445, 1001, 7001, 0x10)
     tcp(t + .003, c, sp, s, 445, 1001, 7001, 0x18, a); tcp(t + .004, s, 445, c, sp, 7001, 1001 + len(a), 0x18, bytes(80))
     tcp(t + .005, c, sp, s, 445, 1001 + len(a), 7081, 0x18, tc); tcp(t + .006, c, sp, s, 445, 1001 + len(a) + len(tc), 7081, 0x11)

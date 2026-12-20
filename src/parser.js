@@ -171,8 +171,17 @@
     outer: for (let i = from; i + bytes.length <= to; i++) { for (let j = 0; j < bytes.length; j++) if (b[i + j] !== bytes[j]) continue outer; return i; }
     return -1;
   }
+  const PIPES = new Set(['srvsvc', 'samr', 'lsarpc', 'wkssvc', 'svcctl', 'atsvc', 'winreg', 'netlogon', 'spoolss', 'efsrpc', 'drsuapi']);
   const NTLMSSP = [0x4e, 0x54, 0x4c, 0x4d, 0x53, 0x53, 0x50, 0x00];
-  function peekSMB(f, b, o, end) {
+  function peekSMB(f, b, o, end) {   // a segment can hold several messages back to back
+    for (let n = 0; n < 8 && o + 4 < end && b[o] === 0; n++) {
+      const len = (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3];
+      if (len < 64) return;
+      smbMessage(f, b, o, Math.min(end, o + 4 + len));
+      o += 4 + len;
+    }
+  }
+  function smbMessage(f, b, o, end) {
     const h = o + 4;
     if (end - h < 72 || b[o] !== 0 || b[h] !== 0xfe || b[h + 1] !== 0x53 || b[h + 2] !== 0x4d || b[h + 3] !== 0x42) return;
     const cmd = b[h + 12] | (b[h + 13] << 8), body = h + 64;
@@ -185,19 +194,27 @@
         const field = (p) => [b[p] | (b[p + 1] << 8), (b[p + 4] | (b[p + 5] << 8) | (b[p + 6] << 16)) + n];
         const [dl, doff] = field(n + 28), [ul, uoff] = field(n + 36);
         if (ul && uoff + ul <= stop) {
-          if (!f.smb) f.smb = { ntlm: null, kerberos: false, shares: [] };
+          if (!f.smb) f.smb = { ntlm: null, kerberos: false, shares: [], pipes: [] };
           const dom = dl && doff + dl <= stop ? utf16(b, doff, dl) : '';
           f.smb.ntlm = (dom ? dom + '\\' : '') + utf16(b, uoff, ul);
         }
       } else if (n < 0 && KRB_OIDS.some((oid) => find(b, at, stop, oid) >= 0)) {
-        if (!f.smb) f.smb = { ntlm: null, kerberos: false, shares: [] };
+        if (!f.smb) f.smb = { ntlm: null, kerberos: false, shares: [], pipes: [] };
         f.smb.kerberos = true;
       }
+    } else if (cmd === 5 && end - body >= 56) {                 // CREATE: on IPC$ this opens a named pipe to an RPC service
+      const at = h + (b[body + 44] | (b[body + 45] << 8)), len = b[body + 46] | (b[body + 47] << 8);
+      if (at < body || at + len > end || !len) return;
+      const pipe = utf16(b, at, len).toLowerCase();
+      if (!PIPES.has(pipe)) return;
+      if (!f.smb) f.smb = { ntlm: null, kerberos: false, shares: [], pipes: [] };
+      if (!f.smb.pipes) f.smb.pipes = [];
+      if (!f.smb.pipes.includes(pipe)) f.smb.pipes.push(pipe);
     } else if (cmd === 3 && end - body >= 8) {                  // TREE_CONNECT
       const at = h + (b[body + 4] | (b[body + 5] << 8)), len = b[body + 6] | (b[body + 7] << 8);
       if (at < body || at + len > end || !len) return;
       const share = utf16(b, at, len).split('\\').pop().toUpperCase();
-      if (!f.smb) f.smb = { ntlm: null, kerberos: false, shares: [] };
+      if (!f.smb) f.smb = { ntlm: null, kerberos: false, shares: [], pipes: [] };
       if (share && f.smb.shares.length < 20 && !f.smb.shares.includes(share)) f.smb.shares.push(share);
     }
   }

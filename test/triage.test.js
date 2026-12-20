@@ -253,6 +253,18 @@ assert.deepStrictEqual(judge1([smbTo(9, { shares: ['IPC$', 'ADMIN$'] })]).tags.m
 assert.deepStrictEqual(ids([smbTo(9, { shares: ['C$'] })]), ['admin-share']);
 assert.deepStrictEqual(ids([smbTo(9, { shares: ['IPC$', 'PUBLIC', 'MEDIA$X'] })]), [], 'ordinary shares');
 
+// what a client asked for over SMB named pipes, and ping sweeps
+const piped = (pipes) => judge1([smbTo(9, { pipes })]).tags.map((t) => [t.id, t.warn]);
+assert.deepStrictEqual(piped(['svcctl']), [['remote-service', true]]);
+assert.deepStrictEqual(piped(['atsvc']), [['remote-task', true]]);
+assert.deepStrictEqual(piped(['srvsvc', 'samr', 'winreg']), [['share-enum', false], ['account-enum', false], ['remote-registry', false]]);
+assert.deepStrictEqual(piped(['lsarpc', 'netlogon']), [], 'everyday Windows');
+assert.strictEqual(judge1([smbTo(9, { pipes: ['srvsvc', 'samr'] })]).level, 'low', 'discovery alone stays low');
+const echo = (host, o) => flow(Object.assign({ c: '10.0.0.5', s: '10.0.0.' + host, proto: 1, sp: 0, svc: 'icmp', icmp: { 8: 1, 0: 1 }, pc: 1, ps: 1, bc: 98, bs: 98 }, o));
+assert(verdicts(Array.from({ length: 10 }, (_, i) => echo(100 + i))).every((v) => v.tags.some((g) => g.id === 'ping-sweep' && g.hosts === 10)), 'ten machines');
+assert(verdicts(Array.from({ length: 9 }, (_, i) => echo(100 + i))).every((v) => !v.tags.length), 'nine are fine');
+assert(verdicts(Array.from({ length: 10 }, (_, i) => echo(100 + i, { s: '198.51.100.' + i }))).every((v) => !v.tags.length), 'outside addresses');
+
 // score
 const judge = judge1;
 assert.deepStrictEqual([judge([flow()], named).score, judge([flow()], named).level], [0, 'low']);
