@@ -79,6 +79,7 @@ The score adds up a conversation's tags and stops at 100. Click a conversation t
 
 | Tag | Points | Set when |
 |---|---|---|
+| `kerberoast` | 45 | a client asked the domain controller for tickets to 3 or more service accounts with only RC4 encryption on offer, the way Rubeus and Impacket's GetUserSPNs do. Windows itself asks for AES first |
 | `clear-login` | 40 | a password went to a public mail or FTP server unencrypted (SMTP or POP3 AUTH, FTP USER and PASS, IMAP LOGIN) |
 | `no-ua` | 40 | an HTTP request to a public server didn't say what sent it, judged only when its headers were captured whole. Operating systems' own connectivity checks (Windows, Apple, Android, Firefox, Ubuntu) don't count |
 | `admin-sweep` | 40 | one inside machine reached remote-admin ports (SMB, RPC, RDP, WinRM, SSH, Telnet, VNC) on 8 or more other inside machines, the way an attacker spreads. Admins do this too |

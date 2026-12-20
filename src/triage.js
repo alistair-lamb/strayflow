@@ -10,7 +10,7 @@
   // Threat lists only ever add: no list knows everything, so behavior alone can still reach 100.
   const KNOWN = { 'known-cert': 60, 'known-bad': 40, 'bad-network': 30 };
   const POINTS = {
-    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30, 'admin-sweep': 40, 'port-scan': 35, 'brute-force': 35,
+    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30, 'admin-sweep': 40, 'port-scan': 35, 'brute-force': 35, kerberoast: 45,
     heartbeat: 25, periodic: 20, jittered: 20, 'no-sni': 20, 'tls-port': 15, upload: 15, 'old-browser': 15, 'script-ua': 10, 'same-size': 10, http: 10,
   };
   const HIGH = 60, MEDIUM = 40;
@@ -345,6 +345,18 @@
   // is a fresh connection that's over in seconds. A real login keeps its session open, or opens a handful.
   const LOGIN = new Set([21, 22, 23, 25, 110, 143, 389, 445, 465, 587, 993, 995, 1433, 3306, 3389, 5432, 5900, 5985, 5986]);
   const GUESSES = 20;
+
+  // Kerberoasting: asking the domain controller for tickets to several service accounts, and only taking the old RC4
+  // encryption, whose tickets crack offline. Windows asks for AES first; tools like Rubeus and Impacket's
+  // GetUserSPNs ask for RC4. Renewing the logon ticket itself (krbtgt) doesn't count.
+  const ROASTS = 3;
+  const weak = (etypes) => etypes.some((e) => e === 23 || e === 24) && !etypes.some((e) => e === 17 || e === 18);
+  function kerberoast(c) {
+    if (c.sp !== 88) return null;
+    const spns = new Set();
+    for (const f of c.flows) for (const k of f.krb || []) if (k.msg === 'TGS' && k.sname && !/^krbtgt\//i.test(k.sname) && weak(k.etypes)) spns.add(k.sname);
+    return spns.size >= ROASTS ? { services: spns.size, examples: Array.from(spns).slice(0, 3) } : null;
+  }
   function bruteForce(c) {
     if (c.proto !== 6 || !LOGIN.has(c.sp)) return null;
     const short = c.flows.filter((f) => f.last - f.first < 10 && f.bc + f.bs < 20000);
@@ -427,6 +439,8 @@
     if (leak) tags.push({ id: 'dns-tunnel', warn: true, ...leak });
     const nx = nxBurst(c, ctx);
     if (nx) tags.push({ id: 'nx-burst', warn: true, ...nx });
+    const roast = kerberoast(c);
+    if (roast) tags.push({ id: 'kerberoast', warn: true, ...roast });
     const guesses = c.grp ? null : bruteForce(c);
     if (guesses) tags.push({ id: 'brute-force', warn: true, ...guesses });
     if (spread && !c.grp && c.proto === 6) {

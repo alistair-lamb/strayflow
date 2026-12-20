@@ -28,6 +28,8 @@ try {
   assert.strictEqual((rules.match(/192\.168\.50\.12 -> \S+ 445\/tcp.*\n.*admin-sweep/g) || []).length, 10);
   assert.strictEqual((rules.match(/192\.168\.50\.13 -> 192\.168\.50\.20 .*\n.*port-scan/g) || []).length, 60);
   assert(!/192\.168\.50\.14 ->/.test(rules), 'ordinary lookups, two typos');
+  assert.match(rules, /192\.168\.50\.15 -> 192\.168\.50\.2 88\/tcp.*\n.*kerberoast/);
+  assert(!/192\.168\.50\.16 ->/.test(rules), 'Windows asking for AES first');
 
   assert.strictEqual(run(['-', '-n', '1'], zlib.gzipSync(fs.readFileSync(demo))).stdout, run([demo, '-n', '1']).stdout, 'from standard input, gzipped');
   // the demo's beacon (203.0.113.66) is in documentation space, which threat lists rightly ignore, so look for its name
