@@ -182,6 +182,17 @@ assert.deepStrictEqual(ids([dnsTo(Array.from({ length: 25 }, (_, i) => [hexName(
 assert.deepStrictEqual(ids([dnsTo(Array.from({ length: 25 }, (_, i) => [hexName(i, 'in-addr.arpa')]))], {}), [], 'reverse lookups');
 assert.deepStrictEqual(ids([dnsTo(Array.from({ length: 25 }, (_, i) => [hexName(i, 'evil-c2.net')]), { sp: 5353, svc: '5353/udp' })], {}), [], 'only real DNS');
 
+// a domain generation algorithm hunting for its server
+const dga = (n, o) => dnsTo(Array.from({ length: n }, (_, i) => ['qx' + (i * 7919).toString(36) + 'vbk.com', 'A', 3]), o);
+const nxv = judge1([dga(12)], {});
+assert.deepStrictEqual(nxv.tags.map((t) => t.id), ['nx-burst']);
+assert.deepStrictEqual([nxv.tags[0].domains, nxv.tags[0].examples.length], [12, 3]);
+assert.deepStrictEqual(ids([dga(9)], {}), [], 'nine are too few');
+assert.deepStrictEqual(ids([dnsTo(Array.from({ length: 12 }, (_, i) => ['a' + i + '.one-site.com', 'A', 3]))], {}), [], 'one domain, many names');
+assert.deepStrictEqual(ids([dnsTo(Array.from({ length: 12 }, (_, i) => ['randomlabel' + i, 'A', 3]))], {}), [], 'Chrome\'s single-label probes');
+assert.deepStrictEqual(ids([dnsTo(Array.from({ length: 12 }, (_, i) => ['printer' + i + '.localdomain', 'A', 3]))], {}), [], 'local search suffixes');
+assert.deepStrictEqual(ids([dnsTo(Array.from({ length: 12 }, (_, i) => ['qx' + i + 'vbk.com', 'A', 0]))], {}), [], 'domains that do exist');
+
 // score
 const judge = judge1;
 assert.deepStrictEqual([judge([flow()], named).score, judge([flow()], named).level], [0, 'low']);
