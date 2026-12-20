@@ -10,7 +10,8 @@
   // Threat lists only ever add: no list knows everything, so behavior alone can still reach 100.
   const KNOWN = { 'known-cert': 60, 'known-bad': 40, 'bad-network': 30 };
   const POINTS = {
-    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30, 'admin-sweep': 40, 'port-scan': 35, 'brute-force': 35, kerberoast: 45, 'name-poison': 45, 'icmp-tunnel': 35, 'ntlm-spread': 30, 'admin-share': 30,
+    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30, 'admin-sweep': 40, 'port-scan': 35, 'brute-force': 35, kerberoast: 45, 'name-poison': 45, 'icmp-tunnel': 35, 'ntlm-spread': 30, 'admin-share': 30, 'remote-service': 30, 'remote-task': 30,
+    'share-enum': 5, 'account-enum': 5, 'remote-registry': 5, 'ping-sweep': 5,
     heartbeat: 25, periodic: 20, jittered: 20, 'no-sni': 20, 'tls-port': 15, upload: 15, 'old-browser': 15, 'script-ua': 10, 'same-size': 10, http: 10,
   };
   const HIGH = 60, MEDIUM = 40;
@@ -394,11 +395,21 @@
   // relatives do to copy and start a program there.
   const NTLM_HOSTS = 5;
   const ADMIN_SHARE = /^([A-Z]|ADMIN)\$$/;
+  // Remote procedure calls over SMB named pipes say what a client was after. Starting services (svcctl, as PsExec does)
+  // and scheduling tasks (atsvc) on another machine score like lateral movement. Listing shares, users and groups,
+  // or reading the registry, is ordinary for admins and Windows itself, so those are context with only a few points.
+  const PIPE_TAGS = { svcctl: 'remote-service', atsvc: 'remote-task', srvsvc: 'share-enum', samr: 'account-enum', winreg: 'remote-registry' };
+  const SWEEP_PINGS = 10;
   function reach(convs) {
-    const admin = new Map(), ports = new Map(), ntlm = new Map();
+    const admin = new Map(), ports = new Map(), ntlm = new Map(), pinged = new Map();
     for (const c of convs.values()) {
-      if (c.grp || c.proto !== 6) continue;
+      if (c.grp) continue;
       const client = c.flows[0].c;
+      if ((c.proto === 1 || c.proto === 58) && isPrivate(client) && isPrivate(c.s) && c.flows.some((f) => f.icmp && (f.icmp[8] || f.icmp[128]))) {
+        if (!pinged.has(client)) pinged.set(client, new Set());
+        pinged.get(client).add(c.s);
+      }
+      if (c.proto !== 6) continue;
       if (client === c.s) continue;
       const pair = client + '|' + c.s;
       if (!ports.has(pair)) ports.set(pair, new Set());
@@ -412,7 +423,7 @@
         admin.get(client).add(c.s);
       }
     }
-    return { admin, ports, ntlm };
+    return { admin, ports, ntlm, pinged };
   }
 
   const popularName = (c, ctx) => !!ctx.popular && (ctx.names[c.s] || []).some((n) => inDomains(n, ctx.popular));
@@ -482,6 +493,10 @@
     if (roast) tags.push({ id: 'kerberoast', warn: true, ...roast });
     const guesses = c.grp ? null : bruteForce(c);
     if (guesses) tags.push({ id: 'brute-force', warn: true, ...guesses });
+    if (spread && !c.grp && (c.proto === 1 || c.proto === 58) && isPrivate(c.s)) {
+      const swept = spread.pinged.get(c.flows[0].c);
+      if (swept && swept.size >= SWEEP_PINGS) tags.push({ id: 'ping-sweep', warn: false, hosts: swept.size });
+    }
     if (spread && !c.grp && c.proto === 6) {
       const client = c.flows[0].c;
       const swept = ADMIN.has(c.sp) && isPrivate(c.s) && spread.admin.get(client);
@@ -491,6 +506,11 @@
       if (hosts && hosts.size >= NTLM_HOSTS) tags.push({ id: 'ntlm-spread', warn: true, hosts: hosts.size, account: signed });
       const share = c.sp === 445 && c.flows.map((f) => f.smb && f.smb.shares.find((s) => ADMIN_SHARE.test(s))).find(Boolean);
       if (share) tags.push({ id: 'admin-share', warn: true, share });
+      if (c.sp === 445) {
+        const pipes = new Set();
+        for (const f of c.flows) for (const p of (f.smb && f.smb.pipes) || []) if (PIPE_TAGS[p]) pipes.add(p);
+        for (const p of pipes) tags.push({ id: PIPE_TAGS[p], warn: PIPE_TAGS[p] === 'remote-service' || PIPE_TAGS[p] === 'remote-task', pipe: p });
+      }
       const tried = spread.ports.get(client + '|' + c.s);
       if (tried && tried.size >= SCAN_PORTS) tags.push({ id: 'port-scan', warn: true, ports: tried.size });
     }
