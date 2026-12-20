@@ -1,4 +1,4 @@
-"""Synthetic capture for the network-behavior rules (dns-tunnel, nx-burst, admin-sweep, port-scan, kerberoast), plus a host doing
+"""Synthetic capture for the network-behavior rules (dns-tunnel, nx-burst, admin-sweep, port-scan, kerberoast, name-poison), plus a host doing
 nothing unusual. Run from the repo root: python3 tools/make_rules_test.py test/rules.pcap
 Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow"""
 import random, struct, sys
@@ -67,6 +67,22 @@ for i, host in enumerate(["sql1.corp.local:1433", "web01.corp.local", "backup.co
     kerberos(T0 + 70 + i, "192.168.50.15", 52000 + i, "MSSQLSvc" if i == 0 else "HTTP", host, [23])
 for i, host in enumerate(["dc01.corp.local", "fs01.corp.local", "print.corp.local", "web01.corp.local"]):
     kerberos(T0 + 75 + i, "192.168.50.16", 53000 + i, "cifs", host, [18, 17, 23, 24, -135])
+# 7. Responder on 192.168.50.66: LLMNR answers for three names nobody has, and NetBIOS for wpad.
+#    192.168.50.17 answering for its own name is normal.
+def llmnr_answer(qid, n, ip):
+    return struct.pack("!HHHHHH", qid, 0x8000, 1, 1, 0, 0) + name(n) + struct.pack("!HH", 1, 1) + b"\xc0\x0c" + struct.pack("!HHIH", 1, 1, 30, 4) + ip4(ip)
+def nb_encode(n):
+    n = n.upper().ljust(15)[:15] + "\x00"
+    return "".join(chr(65 + (ord(ch) >> 4)) + chr(65 + (ord(ch) & 15)) for ch in n)
+def nbns_answer(qid, n, ip):
+    return struct.pack("!HHHHHH", qid, 0x8500, 0, 1, 0, 0) + name(nb_encode(n)) + struct.pack("!HHIH", 0x20, 1, 300, 6) + b"\x00\x00" + ip4(ip)
+EVIL, VICTIM = "192.168.50.66", "192.168.50.14"
+for i, n in enumerate(["fileserv", "printr", "sharpoint"]):
+    sp, qid = 60000 + i, 4000 + i
+    udp(T0 + 90 + i, VICTIM, sp, "224.0.0.252", 5355, q(qid, n, 1)); udp(T0 + 90.01 + i, EVIL, 5355, VICTIM, sp, llmnr_answer(qid, n, EVIL))
+udp(T0 + 95, VICTIM, 137, "192.168.50.255", 137, struct.pack("!HHHHHH", 77, 0x0110, 1, 0, 0, 0) + name(nb_encode("wpad")) + struct.pack("!HH", 0x20, 1))
+udp(T0 + 95.01, EVIL, 137, VICTIM, 137, nbns_answer(77, "wpad", EVIL))
+udp(T0 + 96, VICTIM, 60010, "224.0.0.252", 5355, q(99, "laptop17", 1)); udp(T0 + 96.01, "192.168.50.17", 5355, VICTIM, 60010, llmnr_answer(99, "laptop17", "192.168.50.17"))
 # 5. ordinary: a few lookups, two typos, SMB to the NAS only
 for i, n in enumerate(["www.example.org", "mail.example.org", "api.example.org"]):
     lookup(T0 + 80 + i, "192.168.50.14", n, ip="198.51.100.%d" % (10 + i))
