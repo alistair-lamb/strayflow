@@ -1,6 +1,6 @@
 {
   "name": "strayflow",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "Offline pcap/pcapng to animated Sankey traffic visualizer. Runs entirely in the browser.",
   "license": "MIT",
   "files": [
