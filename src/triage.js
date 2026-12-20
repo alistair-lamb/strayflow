@@ -619,7 +619,8 @@
     const beat = c.grp ? null : heartbeat(c);
     // A timer alone isn't risky: chat apps and mail keep one too. So it scores unless the server is a well-known
     // popular service, judged by name and never by address. Whether the name was looked up is no-dns's job.
-    if (beat && !popularName(c, ctx)) tags.push({ id: 'heartbeat', warn: !isPrivate(c.s) });
+    // encrypted DNS to a public resolver (DoH, DoT) keeps a connection ticking too
+    if (beat && !popularName(c, ctx) && !resolver(c)) tags.push({ id: 'heartbeat', warn: !isPrivate(c.s) });
     if (c.sp === 443 && c.proto === 6 && !isPrivate(c.s) && c.flows.some((f) => f.opens === 'other')) tags.push({ id: 'plain-443', warn: true });
     if (c.bc >= 1e6 && c.bc > 3 * c.bs) tags.push({ id: 'upload', warn: true });
     if (!c.grp && sameSize(c)) tags.push({ id: 'same-size', warn: false });
