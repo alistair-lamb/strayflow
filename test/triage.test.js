@@ -323,6 +323,11 @@ assert.strictEqual(toolOf({ sp: 2404, svc: '2404/tcp' }), 'Remcos');
 assert.strictEqual(toolOf({ s: '10.0.0.40', sp: 2404, svc: '2404/tcp' }, {}), undefined, 'IEC 104 inside a grid network');
 assert.strictEqual(toolOf({ sp: 4444, svc: '4444/udp', proto: 17 }), undefined, 'TCP only');
 
+// encrypted DNS keeps its own timer
+const ticking = (s) => flow({ s, sp: 443, svc: '443/udp', proto: 17, bc: 20000, beats: Array.from({ length: 20 }, (_, i) => i * 20) });
+assert(ids([ticking('203.0.113.9')], named).includes('heartbeat'), 'a timer to an ordinary server');
+assert(!ids([ticking('8.8.8.8')], { names: { '8.8.8.8': ['dns.google'] } }).includes('heartbeat'), 'DNS over HTTPS to a public resolver');
+
 // score
 const judge = judge1;
 assert.deepStrictEqual([judge([flow()], named).score, judge([flow()], named).level], [0, 'low']);

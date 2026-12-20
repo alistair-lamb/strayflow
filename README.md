@@ -112,7 +112,7 @@ The score adds up a conversation's tags and stops at 100. Click a conversation t
 | `self-signed` | 25 | the server's certificate vouches for itself |
 | `long-cert` | 25 | the certificate is valid for longer than any public authority may issue (over five years) |
 | `new-cert` | 15 | the certificate was issued less than three days before the session, and the site isn't on the popular list. Only visible on TLS 1.2 and older, where the certificate isn't encrypted |
-| `heartbeat` | 25 | a timer is ticking inside one open connection, TCP or QUIC. Not counted for well-known popular services, judged by name |
+| `heartbeat` | 25 | a timer is ticking inside one open connection, TCP or QUIC. Not counted for well-known popular services, judged by name, or for encrypted DNS to a public resolver |
 | `periodic` | 20 | sessions start on a steady timer |
 | `jittered` | 20 | sessions start on a timer with random jitter, and each one is small |
 | `no-sni` | 20 | TLS without a server name, judged only when the whole ClientHello was captured. Not counted for public DNS resolvers |
