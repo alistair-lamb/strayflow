@@ -10,7 +10,7 @@
   // Threat lists only ever add: no list knows everything, so behavior alone can still reach 100.
   const KNOWN = { 'known-cert': 60, 'known-bad': 40, 'bad-network': 30 };
   const POINTS = {
-    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30,
+    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30, 'admin-sweep': 40, 'port-scan': 35,
     heartbeat: 25, periodic: 20, jittered: 20, 'no-sni': 20, 'tls-port': 15, upload: 15, 'old-browser': 15, 'script-ua': 10, 'same-size': 10, http: 10,
   };
   const HIGH = 60, MEDIUM = 40;
@@ -336,6 +336,28 @@
     return bases.size >= NX_DOMAINS ? { domains: bases.size, examples: Array.from(bases.values()).slice(0, 3) } : null;
   }
 
+  // What one client did across the whole capture: which inside machines it reached on remote-admin ports (SMB, RPC,
+  // RDP, WinRM, SSH, Telnet, VNC), the way an attacker moves from one machine to the next, and how many ports it tried
+  // on any one server, the way a port scan does. TCP only, so discovery chatter over UDP doesn't count.
+  const ADMIN = new Set([22, 23, 135, 139, 445, 3389, 5900, 5985, 5986]);
+  const SWEEP_HOSTS = 8, SCAN_PORTS = 50;
+  function reach(convs) {
+    const admin = new Map(), ports = new Map();
+    for (const c of convs.values()) {
+      if (c.grp || c.proto !== 6) continue;
+      const client = c.flows[0].c;
+      if (client === c.s) continue;
+      const pair = client + '|' + c.s;
+      if (!ports.has(pair)) ports.set(pair, new Set());
+      ports.get(pair).add(c.sp);
+      if (ADMIN.has(c.sp) && isPrivate(client) && isPrivate(c.s)) {
+        if (!admin.has(client)) admin.set(client, new Set());
+        admin.get(client).add(c.s);
+      }
+    }
+    return { admin, ports };
+  }
+
   const popularName = (c, ctx) => !!ctx.popular && (ctx.names[c.s] || []).some((n) => inDomains(n, ctx.popular));
 
   function noDns(c, ctx) {
@@ -355,7 +377,7 @@
     return med < 5000 && sent.filter((x) => Math.abs(x - med) <= med * 0.1).length / sent.length >= 0.8;
   }
 
-  function triage(c, ctx, reached, shared) {
+  function triage(c, ctx, reached, shared, spread) {
     let periodic = periodicity(c.flows.map((f) => f.first));
     if (periodic && !periodic.steady && median(c.flows.map((f) => f.bc + f.bs)) > SMALL) periodic = null;
     const tags = [];
@@ -395,6 +417,13 @@
     if (leak) tags.push({ id: 'dns-tunnel', warn: true, ...leak });
     const nx = nxBurst(c, ctx);
     if (nx) tags.push({ id: 'nx-burst', warn: true, ...nx });
+    if (spread && !c.grp && c.proto === 6) {
+      const client = c.flows[0].c;
+      const swept = ADMIN.has(c.sp) && isPrivate(c.s) && spread.admin.get(client);
+      if (swept && swept.size >= SWEEP_HOSTS) tags.push({ id: 'admin-sweep', warn: true, hosts: swept.size });
+      const tried = spread.ports.get(client + '|' + c.s);
+      if (tried && tried.size >= SCAN_PORTS) tags.push({ id: 'port-scan', warn: true, ports: tried.size });
+    }
     const beat = c.grp ? null : heartbeat(c);
     // A timer alone isn't risky: chat apps and mail keep one too. So it scores unless the server is a well-known
     // popular service, judged by name and never by address. Whether the name was looked up is no-dns's job.
@@ -427,7 +456,8 @@
     }
     const shared = sharedPaths(convs);
     const out = new Map();
-    for (const [key, c] of convs) out.set(key, triage(c, ctx, reached, shared));
+    const spread = reach(convs);
+    for (const [key, c] of convs) out.set(key, triage(c, ctx, reached, shared, spread));
     return out;
   }
 
