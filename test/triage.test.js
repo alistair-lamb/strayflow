@@ -86,11 +86,18 @@ assert.deepStrictEqual(ids([flow({ tls: 'full', sp: 587, svc: '587/tcp' })], nam
 assert.deepStrictEqual(ids([flow({ tls: 'full', s: '10.0.0.9', sp: 4782 })]), [], 'private address');
 
 // certificates
-const day = 86400, cert = (days, self = false) => ({ self, from: 0, to: days * day });
+const day = 86400, cert = (days, self = false, age = 30) => ({ self, from: -age * day, to: (days - age) * day });
 assert.deepStrictEqual(ids([flow({ cert: cert(365, true) })], named), ['self-signed']);
 assert.deepStrictEqual(ids([flow({ cert: cert(3650) })], named), ['long-cert']);
 assert.deepStrictEqual(ids([flow({ cert: cert(9999, true) })], named), ['self-signed'], 'not counted twice');
 assert.deepStrictEqual(ids([flow({ cert: cert(398) })], named), []);
+assert.deepStrictEqual(ids([flow({ cert: cert(90, false, 1) })], named), ['new-cert']);
+assert.deepStrictEqual(ids([flow({ cert: cert(90, false, 0) })], named), ['new-cert'], 'issued the same day');
+assert.deepStrictEqual(ids([flow({ cert: cert(90, false, 4) })], named), [], 'four days old');
+assert.deepStrictEqual(ids([flow({ cert: cert(90, false, 1) })], { ...named, popular: new Set(['example.com']) }), [], 'a popular site renewing');
+assert.deepStrictEqual(ids([flow({ cert: cert(90, true, 1) })], named), ['self-signed'], 'not counted on top of self-signed');
+assert.deepStrictEqual(ids([flow({ cert: cert(90, false, 1), s: '192.168.1.1' })]), [], 'private address');
+assert.strictEqual(judge1([flow({ cert: cert(90, false, 1) })], named).tags[0].age, day);
 assert.deepStrictEqual(ids([flow({ cert: cert(365, true), s: '192.168.1.1' })]), [], 'a router at home');
 
 // TLS on an unusual port

@@ -10,7 +10,7 @@
   // Threat lists only ever add: no list knows everything, so behavior alone can still reach 100.
   const KNOWN = { 'known-cert': 60, 'known-bad': 40, 'bad-network': 30 };
   const POINTS = {
-    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25,
+    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15,
     heartbeat: 25, periodic: 20, jittered: 20, 'no-sni': 20, 'tls-port': 15, upload: 15, 'old-browser': 15, 'script-ua': 10, 'same-size': 10, http: 10,
   };
   const HIGH = 60, MEDIUM = 40;
@@ -54,6 +54,7 @@
 
   // Public authorities have never been allowed to issue for much over five years, and since 2020 not over 398 days.
   const LONGEST = 1900 * 86400;
+  const NEWEST = 3 * 86400;   // issued under three days before the session
 
   // A timer ticking inside one connection, possibly with other traffic in between. Looks for the longest run of beats
   // a fixed step apart, then asks how likely that run would be if the same beats fell at random.
@@ -277,6 +278,8 @@
 
   const tunnel = (f) => !!(f.http && f.http.length && f.http.every((h) => h.method === 'CONNECT'));
 
+  const popularName = (c, ctx) => !!ctx.popular && (ctx.names[c.s] || []).some((n) => inDomains(n, ctx.popular));
+
   function noDns(c, ctx) {
     if (!isPrivate(c.s) && !c.grp && !ctx.names[c.s] && c.flows.some((f) => f.http && f.http.some((h) => h.host && h.host.replace(/:\d+$/, '') === c.s))) return true;
     if (resolver(c) || c.flows.some((f) => f.stun)) return false;   // video calls learn their addresses from the call, not DNS
@@ -309,6 +312,12 @@
     if (!c.grp && !isPrivate(c.s)) {
       const cert = c.flows.map((f) => f.cert).find((x) => x && (x.self || x.to - x.from > LONGEST));
       if (cert) tags.push({ id: cert.self ? 'self-signed' : 'long-cert', warn: true });
+      // A certificate issued days before the traffic, on a site nobody's heard of. Sites renew every few weeks now,
+      // so this only nudges the score up; it never decides anything on its own. Popular names are left out.
+      else if (!popularName(c, ctx)) {
+        const fresh = c.flows.find((f) => f.cert && f.cert.from != null && f.first - f.cert.from < NEWEST && f.first - f.cert.from > -86400);
+        if (fresh) tags.push({ id: 'new-cert', warn: true, age: Math.max(0, fresh.first - fresh.cert.from) });
+      }
       const tls = c.flows.filter((f) => f.tls);
       // only a complete hello proves the name is missing rather than cut off
       if (tls.some((f) => f.tls === 'full') && !tls.some((f) => f.sni) && !MAIL_PORTS.has(c.sp) && !resolver(c)) tags.push({ id: 'no-sni', warn: true });
@@ -327,8 +336,7 @@
     const beat = c.grp ? null : heartbeat(c);
     // A timer alone isn't risky: chat apps and mail keep one too. So it scores unless the server is a well-known
     // popular service, judged by name and never by address. Whether the name was looked up is no-dns's job.
-    const popular = ctx.popular && (ctx.names[c.s] || []).some((n) => inDomains(n, ctx.popular));
-    if (beat && !popular) tags.push({ id: 'heartbeat', warn: !isPrivate(c.s) });
+    if (beat && !popularName(c, ctx)) tags.push({ id: 'heartbeat', warn: !isPrivate(c.s) });
     if (c.sp === 443 && c.proto === 6 && !isPrivate(c.s) && c.flows.some((f) => f.opens === 'other')) tags.push({ id: 'plain-443', warn: true });
     if (c.bc >= 1e6 && c.bc > 3 * c.bs) tags.push({ id: 'upload', warn: true });
     if (!c.grp && sameSize(c)) tags.push({ id: 'same-size', warn: false });
