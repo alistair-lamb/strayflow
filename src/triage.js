@@ -12,7 +12,7 @@
   const POINTS = {
     ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30, 'admin-sweep': 40, 'port-scan': 35, 'brute-force': 35, kerberoast: 45, 'name-poison': 45, 'icmp-tunnel': 35, 'ntlm-spread': 30, 'admin-share': 30, 'remote-service': 30, 'remote-task': 30, 'remote-wmi': 30, 'remote-dcom': 30, dcsync: 50, zerologon: 55,
     'printer-bug': 40, 'spooler-callback': 20, 'kerb-spray': 35, smbghost: 55, sigred: 50, 'rc4-logon': 30, 'rc4-downgrade': 40, 'remote-pwd-reset': 20, dcshadow: 50, 'dpapi-domain-key': 50, 'log-clear': 40, 'remote-eventlog': 5,
-    'random-name': 15, 'msf-port': 20, 'rpc-scan': 20, 'dpapi-backup': 5,
+    'random-name': 15, 'tool-port': 20, 'rpc-scan': 20, 'dpapi-backup': 5,
     'share-enum': 5, 'account-enum': 5, 'remote-registry': 5, 'ping-sweep': 5,
     heartbeat: 25, periodic: 20, jittered: 20, 'no-sni': 20, 'tls-port': 15, upload: 15, 'old-browser': 15, 'script-ua': 10, 'same-size': 10, http: 10,
   };
@@ -361,6 +361,22 @@
   // An ordinary ping sends 32 to 56 bytes of filler.
   const ECHOES = 20;
 
+  // Default ports of attack tools, each from a published source (see README). Attackers can change them and often do,
+  // so a match is a nudge. Either end counts, since a capture can start mid-connection. Remcos's 2404 is also the
+  // IEC 60870-5-104 port in power-grid networks, so it only counts toward the internet.
+  const TOOL_PORTS = {
+    4444: { tool: 'Metasploit' }, 50050: { tool: 'Cobalt Strike team server' }, 40056: { tool: 'Havoc team server' },
+    31337: { tool: 'Sliver multiplayer' }, 6606: { tool: 'AsyncRAT' }, 7707: { tool: 'AsyncRAT' }, 8808: { tool: 'AsyncRAT' },
+    4782: { tool: 'Quasar' }, 2404: { tool: 'Remcos', outside: true },
+  };
+  function toolPort(c) {
+    for (const p of [c.sp, ...new Set(c.flows.map((f) => f.cp))]) {
+      const t = TOOL_PORTS[p];
+      if (t && !(t.outside && isPrivate(c.s))) return { port: p, tool: t.tool };
+    }
+    return null;
+  }
+
   // A domain made up by a generator rather than a person: its own label (the part before the suffix) is 8 or more
   // hex digits with at least one digit and one letter, or 12+ letters with almost no vowels. A booster, not a verdict.
   function randomName(c, ctx) {
@@ -565,7 +581,8 @@
     if (liar) tags.push({ id: 'name-poison', warn: true, by: liar.by, via: liar.via, names: poison.get(liar.by).length, examples: poison.get(liar.by).slice(0, 3) });
     const odd = c.grp || isPrivate(c.s) ? null : randomName(c, ctx);
     if (odd) tags.push({ id: 'random-name', warn: true, name: odd });
-    if (c.proto === 6 && (c.sp === 4444 || c.flows.some((f) => f.cp === 4444))) tags.push({ id: 'msf-port', warn: true });   // either end: a capture can start mid-connection
+    const tool = c.proto === 6 && toolPort(c);
+    if (tool) tags.push({ id: 'tool-port', warn: true, ...tool });
     const ping = c.grp ? null : icmpTunnel(c);
     if (ping) tags.push({ id: 'icmp-tunnel', warn: true, ...ping });
     const roast = kerberoast(c);
