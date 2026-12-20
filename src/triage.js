@@ -10,7 +10,7 @@
   // Threat lists only ever add: no list knows everything, so behavior alone can still reach 100.
   const KNOWN = { 'known-cert': 60, 'known-bad': 40, 'bad-network': 30 };
   const POINTS = {
-    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35,
+    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30,
     heartbeat: 25, periodic: 20, jittered: 20, 'no-sni': 20, 'tls-port': 15, upload: 15, 'old-browser': 15, 'script-ua': 10, 'same-size': 10, http: 10,
   };
   const HIGH = 60, MEDIUM = 40;
@@ -316,6 +316,26 @@
     return best;
   }
 
+  // Malware with a domain generation algorithm (DGA) tries name after made-up name until one exists. Seen as many
+  // different domains that don't exist. Single-label names (Chrome probes three random ones at startup), local
+  // names and popular domains don't count.
+  const NX_DOMAINS = 10;
+  function nxBurst(c, ctx) {
+    if (c.sp !== 53) return null;
+    const bases = new Map();
+    for (const f of c.flows) {
+      for (const q of f.dns || []) {
+        if (q.rcode !== 3 || !q.qname) continue;
+        const name = q.qname.toLowerCase().replace(/\.$/, '');
+        if (name.indexOf('.') < 0 || LOCAL.test(name)) continue;
+        const base = baseDomain(name);
+        if (ctx.popular && inDomains(base, ctx.popular)) continue;
+        if (!bases.has(base) && bases.size < 1000) bases.set(base, name);
+      }
+    }
+    return bases.size >= NX_DOMAINS ? { domains: bases.size, examples: Array.from(bases.values()).slice(0, 3) } : null;
+  }
+
   const popularName = (c, ctx) => !!ctx.popular && (ctx.names[c.s] || []).some((n) => inDomains(n, ctx.popular));
 
   function noDns(c, ctx) {
@@ -373,6 +393,8 @@
     }
     const leak = dnsTunnel(c, ctx);
     if (leak) tags.push({ id: 'dns-tunnel', warn: true, ...leak });
+    const nx = nxBurst(c, ctx);
+    if (nx) tags.push({ id: 'nx-burst', warn: true, ...nx });
     const beat = c.grp ? null : heartbeat(c);
     // A timer alone isn't risky: chat apps and mail keep one too. So it scores unless the server is a well-known
     // popular service, judged by name and never by address. Whether the name was looked up is no-dns's job.
