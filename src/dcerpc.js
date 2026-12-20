@@ -18,7 +18,8 @@
     '12345678-1234-abcd-ef00-01234567cffb': 'netlogon',
     'e1af8308-5d1f-11c9-91a4-08002b14a0fa': 'epm',          // endpoint mapper
     '6bffd098-a112-3610-9833-46c3f87e345a': 'wkssvc',       // workstation service
-    'f6beaff7-1e19-4fbb-9f8f-b89e2018337c': 'eventlog',
+    'f6beaff7-1e19-4fbb-9f8f-b89e2018337c': 'eventlog6',    // event log, Vista and later
+    '82273fdc-e32a-18c3-3f78-827929dc23ea': 'eventlog',     // event log, original
     '12345678-1234-abcd-ef00-0123456789ab': 'spoolss',      // print spooler
     '3dde7c30-165d-11d1-ab8f-00805f14db40': 'backupkey',    // DPAPI domain backup key
     '000001a0-0000-0000-c000-000000000046': 'dcom-activate', // IRemoteSCMActivator
@@ -26,6 +27,14 @@
     '00020400-0000-0000-c000-000000000046': 'idispatch',
     'f309ad18-d86a-11d0-a075-00c04fb68820': 'wmi-login',    // IWbemLevel1Login
     '9556dc99-828c-11cf-a37e-00aa003240c7': 'wmi',          // IWbemServices
+  };
+
+  // DCOM classes used for lateral movement, as they appear on the wire (first three fields little-endian).
+  // MMC20.Application, ShellWindows and ShellBrowserWindow, per Impacket's dcomexec.
+  const LATERAL_CLSIDS = {
+    '1a79b249aeb1904c9b8ee860ba07f889': 'MMC20.Application',
+    '7259a09ba8f6cf11a44200a0c90a8f39': 'ShellWindows',
+    '90fd8ac0a1f2d111845500a0c91f3880': 'ShellBrowserWindow',
   };
 
   const hex = (b, o, n, rev) => { let s = ''; for (let i = 0; i < n; i++) s += b[rev ? o + n - 1 - i : o + i].toString(16).padStart(2, '0'); return s; };
@@ -46,7 +55,17 @@
     return { bind };
   }
 
-  const api = { readPDU, INTERFACES };
+  // A lateral-movement DCOM class named anywhere in o..end (an activation request carries it in the clear), or null.
+  function lateralClass(b, o, end) {
+    for (let i = o; i + 16 <= end; i++) {
+      if (b[i] !== 0x1a && b[i] !== 0x72 && b[i] !== 0x90) continue;
+      const name = LATERAL_CLSIDS[hex(b, i, 16)];
+      if (name) return name;
+    }
+    return null;
+  }
+
+  const api = { readPDU, lateralClass, INTERFACES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.StrayflowRPC = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);

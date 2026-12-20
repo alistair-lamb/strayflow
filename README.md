@@ -82,9 +82,12 @@ The score adds up a conversation's tags and stops at 100. Click a conversation t
 | `name-poison` | 45 | one machine answered LLMNR or NetBIOS name lookups for 3 or more different names, or for `wpad`, the way Responder and Inveigh catch logins. A machine normally answers only for its own name |
 | `zerologon` | 55 | one client tried to open a Netlogon secure channel 20 or more times (NetrServerAuthenticate, 2 or 3), the Zerologon exploit (CVE-2020-1472) |
 | `smbghost` | 55 | an SMB 3.1.1 compression header with an impossible size, the SMBGhost exploit (CVE-2020-0796) |
-| `dcsync` | 50 | a machine that isn't a domain controller asked for directory replication (DRSUAPI GetNCChanges). Domain controllers are the hosts serving Kerberos, LDAP, Netlogon or DRSUAPI in the capture |
+| `dcsync` | 50 | a machine that isn't a domain controller asked for directory replication (DRSUAPI GetNCChanges). When the capture starts after the RPC bind, DCSync's call pattern (DRSBind, DRSCrackNames, GetNCChanges on a sealed connection to a dynamic port) counts too. Domain controllers are the hosts serving Kerberos, LDAP, Netlogon or DRSUAPI in the capture |
+| `dcshadow` | 50 | a machine that isn't a domain controller registered itself as one over LDAP (an nTDSDSA object or a GC/ service name) or asked a DC to replicate from it (DRSReplicaAdd) |
+| `dpapi-domain-key` | 50 | a client asked for the domain's DPAPI backup key secret (G$BCKUPKEY), as Mimikatz lsadump::backupkeys and SharpDPAPI do |
 | `sigred` | 50 | a DNS reply over TCP of 60,000 bytes or more, which the SIGRed exploit (CVE-2020-1350) needs |
 | `kerberoast` | 45 | a client asked the domain controller for tickets to 3 or more service accounts with only RC4 encryption on offer, the way Rubeus and Impacket's GetUserSPNs do. Windows itself asks for AES first |
+| `log-clear` | 40 | a client told the Event Log service on another machine to clear a log (ElfrClearELFW, EvtRpcClearLog) |
 | `printer-bug` | 40 | a client asked a domain controller's print spooler for change notices (RpcRemoteFindFirstPrinterChangeNotification), the SpoolSample coercion |
 | `rc4-downgrade` | 40 | a Kerberos logon offered AES and the domain controller answered in RC4, as under Skeleton Key (or for an account with no AES keys) |
 | `clear-login` | 40 | a password went to a public mail or FTP server unencrypted (SMTP or POP3 AUTH, FTP USER and PASS, IMAP LOGIN) |
@@ -119,10 +122,13 @@ The score adds up a conversation's tags and stops at 100. Click a conversation t
 | `script-ua` | 10 | the user agent is a scripting tool or library, like curl, Python or PowerShell |
 | `same-size` | 10 | nearly every session sent the same small amount |
 | `http` | 10 | HTTP in the clear |
-| `remote-dcom` | 20 | a client created a DCOM object on another machine and drove it over IDispatch, as MMC20.Application lateral movement does |
+| `remote-dcom` | 30 | a client created MMC20.Application, ShellWindows or ShellBrowserWindow on another machine (the classes Impacket's dcomexec uses), or drove a remote DCOM object over IDispatch |
 | `spooler-callback` | 20 | a client asked a print spooler for change notices and that machine then signed in back over SMB |
-| `rpc-scan` | 20 | 50 or more RPC endpoint mapper lookups, as rpcdump and scanners make |
+| `rpc-scan` | 20 | a full RPC endpoint listing (ept_lookup) with a large answer, or 50 or more lookups, as rpcdump and scanners make. Ordinary clients ask for one service |
+| `msf-port` | 20 | TCP to or from port 4444, Metasploit's default listener |
+| `random-name` | 15 | the destination's domain looks machine-made: 8+ hex digits, or 12+ letters with almost no vowels, and not on the popular list |
 | `remote-pwd-reset` | 20 | a client set another account's password over SAMR (SamrSetInformationUser), as admins and Mimikatz's lsadump::setntlm do |
+| `remote-eventlog` | 5 | context: a client read another machine's event logs |
 | `dpapi-backup` | 5 | context: a client used the domain's DPAPI backup key service |
 | `share-enum` | 5 | context: a client asked another machine for its share list (srvsvc) |
 | `account-enum` | 5 | context: a client asked about users and groups (samr), the way BloodHound and `net user /domain` do |

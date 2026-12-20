@@ -10,8 +10,9 @@
   // Threat lists only ever add: no list knows everything, so behavior alone can still reach 100.
   const KNOWN = { 'known-cert': 60, 'known-bad': 40, 'bad-network': 30 };
   const POINTS = {
-    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30, 'admin-sweep': 40, 'port-scan': 35, 'brute-force': 35, kerberoast: 45, 'name-poison': 45, 'icmp-tunnel': 35, 'ntlm-spread': 30, 'admin-share': 30, 'remote-service': 30, 'remote-task': 30, 'remote-wmi': 30, 'remote-dcom': 20, dcsync: 50, zerologon: 55,
-    'printer-bug': 40, 'spooler-callback': 20, 'kerb-spray': 35, smbghost: 55, sigred: 50, 'rc4-logon': 30, 'rc4-downgrade': 40, 'remote-pwd-reset': 20, 'rpc-scan': 20, 'dpapi-backup': 5,
+    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30, 'admin-sweep': 40, 'port-scan': 35, 'brute-force': 35, kerberoast: 45, 'name-poison': 45, 'icmp-tunnel': 35, 'ntlm-spread': 30, 'admin-share': 30, 'remote-service': 30, 'remote-task': 30, 'remote-wmi': 30, 'remote-dcom': 30, dcsync: 50, zerologon: 55,
+    'printer-bug': 40, 'spooler-callback': 20, 'kerb-spray': 35, smbghost: 55, sigred: 50, 'rc4-logon': 30, 'rc4-downgrade': 40, 'remote-pwd-reset': 20, dcshadow: 50, 'dpapi-domain-key': 50, 'log-clear': 40, 'remote-eventlog': 5,
+    'random-name': 15, 'msf-port': 20, 'rpc-scan': 20, 'dpapi-backup': 5,
     'share-enum': 5, 'account-enum': 5, 'remote-registry': 5, 'ping-sweep': 5,
     heartbeat: 25, periodic: 20, jittered: 20, 'no-sni': 20, 'tls-port': 15, upload: 15, 'old-browser': 15, 'script-ua': 10, 'same-size': 10, http: 10,
   };
@@ -359,6 +360,19 @@
   // Data carried inside pings (icmpsh, ptunnel, icmptunnel): lots of echo requests that are big, or add up to a lot.
   // An ordinary ping sends 32 to 56 bytes of filler.
   const ECHOES = 20;
+
+  // A domain made up by a generator rather than a person: its own label (the part before the suffix) is 8 or more
+  // hex digits with at least one digit and one letter, or 12+ letters with almost no vowels. A booster, not a verdict.
+  function randomName(c, ctx) {
+    for (const n of ctx.names[c.s] || []) {
+      const base = baseDomain(n);
+      if (ctx.popular && inDomains(base, ctx.popular)) continue;
+      const label = base.split('.')[0];
+      if (/^[0-9a-f]{8,}$/.test(label) && /\d/.test(label) && /[a-f]/.test(label)) return n;
+      if (/^[a-z]{12,}$/.test(label) && (label.match(/[aeiou]/g) || []).length / label.length < 0.2) return n;
+    }
+    return null;
+  }
   function icmpTunnel(c) {
     if (c.proto !== 1 && c.proto !== 58) return null;
     let echoes = 0, pc = 0;
@@ -400,7 +414,7 @@
   // or reading the registry, is ordinary for admins and Windows itself, so those are context with only a few points.
   const PIPE_TAGS = { svcctl: 'remote-service', atsvc: 'remote-task', tsch: 'remote-task', srvsvc: 'share-enum', samr: 'account-enum', winreg: 'remote-registry',
     'wmi-login': 'remote-wmi', backupkey: 'dpapi-backup' };
-  const CONTEXT = new Set(['share-enum', 'account-enum', 'remote-registry', 'dpapi-backup']);
+  const CONTEXT = new Set(['share-enum', 'account-enum', 'remote-registry', 'dpapi-backup', 'remote-eventlog']);
   // Directory replication (DRSGetNCChanges, opnum 3) asked for by a machine that isn't a domain controller is DCSync.
   // Domain controllers are told apart by serving Kerberos or LDAP in the capture.
   const DC_PORTS = new Set([88, 389, 3268]);
@@ -431,6 +445,17 @@
         for (const name of Object.keys(rpc)) if (PIPE_TAGS[name]) found.set(PIPE_TAGS[name], { pipe: name });
         if (rpc['dcom-activate'] || rpc.idispatch) found.set(rpc.idispatch ? 'dcom-dispatch' : 'dcom-activate', true);
         if (rpc.drsuapi && rpc.drsuapi.ops['3'] && !dcs.has(client)) found.set('dcsync', { calls: rpc.drsuapi.ops['3'] });
+        // capture started after the bind: DRSBind (0), DRSCrackNames (12) and DRSGetNCChanges (3) on a sealed
+        // connection to a dynamic port is DCSync's call pattern, even unnamed
+        const u = rpc.unbound;
+        if (u && u.sealed && c.sp >= 49152 && u.ops['0'] && u.ops['3'] && u.ops['12'] && !dcs.has(client)) found.set('dcsync', { calls: u.ops['3'], guessed: true });
+        // DCShadow: a machine that isn't a DC asking a DC to add it as a replication partner (DRSReplicaAdd, 5)
+        if (rpc.drsuapi && rpc.drsuapi.ops['5'] && !dcs.has(client)) found.set('dcshadow', { how: 'DRSReplicaAdd' });
+        if (f.dsa && !dcs.has(client)) found.set('dcshadow', { how: f.dsa === 'GC/' ? 'a GC/ service name over LDAP' : 'an nTDSDSA object over LDAP' });
+        if (f.dcom) found.set('remote-dcom', { object: f.dcom });
+        if (f.dpapiKey) found.set('dpapi-domain-key', true);
+        const ev = rpc.eventlog || rpc.eventlog6;
+        if (ev) found.set((rpc.eventlog && rpc.eventlog.ops['0']) || (rpc.eventlog6 && rpc.eventlog6.ops['6']) ? 'log-clear' : 'remote-eventlog', true);
         // a DC never needs to be a print server; elsewhere, the server signing back in to the client is the tell
         if (rpc.spoolss && (rpc.spoolss.ops['62'] || rpc.spoolss.ops['65'])) {
           if (dcs.has(c.s)) found.set('printer-bug', true);
@@ -438,7 +463,8 @@
         }
         if (rpc.samr && (rpc.samr.ops['37'] || rpc.samr.ops['58'])) found.set('remote-pwd-reset', true);
         if (f.smb && f.smb.ghost) found.set('smbghost', true);
-        if (rpc.epm && (rpc.epm.ops['2'] || 0) >= EPM_LOOKUPS) found.set('rpc-scan', { lookups: rpc.epm.ops['2'] });
+        // ept_lookup lists everything a machine runs; ordinary clients ask for one service (ept_map) instead
+        if (rpc.epm && ((rpc.epm.ops['2'] || 0) >= EPM_LOOKUPS || (rpc.epm.ops['2'] && c.bs > 10000))) found.set('rpc-scan', { lookups: rpc.epm.ops['2'] });
         if (rpc.netlogon) netlogon.set(pair, (netlogon.get(pair) || 0) + NETLOGON_AUTH.reduce((s, o) => s + (rpc.netlogon.ops[o] || 0), 0));
         for (const k of f.krb || []) if (k.msg === 'AS' && k.cname) at(users, pair, () => new Set()).add(k.cname.toLowerCase());
       }
@@ -537,6 +563,9 @@
     if (nx) tags.push({ id: 'nx-burst', warn: true, ...nx });
     const liar = poison && c.flows.map((f) => (f.answered || []).find((a) => poison.has(a.by))).find(Boolean);
     if (liar) tags.push({ id: 'name-poison', warn: true, by: liar.by, via: liar.via, names: poison.get(liar.by).length, examples: poison.get(liar.by).slice(0, 3) });
+    const odd = c.grp || isPrivate(c.s) ? null : randomName(c, ctx);
+    if (odd) tags.push({ id: 'random-name', warn: true, name: odd });
+    if (c.proto === 6 && (c.sp === 4444 || c.flows.some((f) => f.cp === 4444))) tags.push({ id: 'msf-port', warn: true });   // either end: a capture can start mid-connection
     const ping = c.grp ? null : icmpTunnel(c);
     if (ping) tags.push({ id: 'icmp-tunnel', warn: true, ...ping });
     const roast = kerberoast(c);
@@ -547,7 +576,7 @@
       const swept = spread.pinged.get(c.flows[0].c);
       if (swept && swept.size >= SWEEP_PINGS) tags.push({ id: 'ping-sweep', warn: false, hosts: swept.size });
     }
-    if (spread && !c.grp && c.flows.some((f) => f.smb || f.rpc || f.krb)) {
+    if (spread && !c.grp && c.flows.some((f) => f.smb || f.rpc || f.krb || f.dsa || f.dcom || f.dpapiKey)) {
       // Everything one client did to one server over SMB and RPC shows on each of those connections, so a PsExec
       // hop (admin share on 445, then the service manager over another port) reads, and scores, as one story.
       const pair = c.flows[0].c + '|' + c.s;
