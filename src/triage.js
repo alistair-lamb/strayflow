@@ -10,7 +10,7 @@
   // Threat lists only ever add: no list knows everything, so behavior alone can still reach 100.
   const KNOWN = { 'known-cert': 60, 'known-bad': 40, 'bad-network': 30 };
   const POINTS = {
-    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30, 'admin-sweep': 40, 'port-scan': 35, 'brute-force': 35, kerberoast: 45, 'name-poison': 45, 'icmp-tunnel': 35,
+    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30, 'admin-sweep': 40, 'port-scan': 35, 'brute-force': 35, kerberoast: 45, 'name-poison': 45, 'icmp-tunnel': 35, 'ntlm-spread': 30, 'admin-share': 30,
     heartbeat: 25, periodic: 20, jittered: 20, 'no-sni': 20, 'tls-port': 15, upload: 15, 'old-browser': 15, 'script-ua': 10, 'same-size': 10, http: 10,
   };
   const HIGH = 60, MEDIUM = 40;
@@ -389,8 +389,13 @@
     return short.length >= GUESSES && short.length / c.flows.length >= 0.8 ? { tries: short.length } : null;
   }
   const SWEEP_HOSTS = 8, SCAN_PORTS = 50;
+  // Pass the hash: signing in with NTLM over SMB to many machines. Domain machines normally use Kerberos, and a
+  // stolen hash only works with NTLM. Also: opening C$ or ADMIN$ on another machine, which PsExec and its
+  // relatives do to copy and start a program there.
+  const NTLM_HOSTS = 5;
+  const ADMIN_SHARE = /^([A-Z]|ADMIN)\$$/;
   function reach(convs) {
-    const admin = new Map(), ports = new Map();
+    const admin = new Map(), ports = new Map(), ntlm = new Map();
     for (const c of convs.values()) {
       if (c.grp || c.proto !== 6) continue;
       const client = c.flows[0].c;
@@ -398,12 +403,16 @@
       const pair = client + '|' + c.s;
       if (!ports.has(pair)) ports.set(pair, new Set());
       ports.get(pair).add(c.sp);
+      if (c.sp === 445 && c.flows.some((f) => f.smb && f.smb.ntlm)) {
+        if (!ntlm.has(client)) ntlm.set(client, new Set());
+        ntlm.get(client).add(c.s);
+      }
       if (ADMIN.has(c.sp) && isPrivate(client) && isPrivate(c.s)) {
         if (!admin.has(client)) admin.set(client, new Set());
         admin.get(client).add(c.s);
       }
     }
-    return { admin, ports };
+    return { admin, ports, ntlm };
   }
 
   const popularName = (c, ctx) => !!ctx.popular && (ctx.names[c.s] || []).some((n) => inDomains(n, ctx.popular));
@@ -477,6 +486,11 @@
       const client = c.flows[0].c;
       const swept = ADMIN.has(c.sp) && isPrivate(c.s) && spread.admin.get(client);
       if (swept && swept.size >= SWEEP_HOSTS) tags.push({ id: 'admin-sweep', warn: true, hosts: swept.size });
+      const signed = c.sp === 445 && c.flows.map((f) => f.smb && f.smb.ntlm).find(Boolean);
+      const hosts = signed && spread.ntlm.get(client);
+      if (hosts && hosts.size >= NTLM_HOSTS) tags.push({ id: 'ntlm-spread', warn: true, hosts: hosts.size, account: signed });
+      const share = c.sp === 445 && c.flows.map((f) => f.smb && f.smb.shares.find((s) => ADMIN_SHARE.test(s))).find(Boolean);
+      if (share) tags.push({ id: 'admin-share', warn: true, share });
       const tried = spread.ports.get(client + '|' + c.s);
       if (tried && tried.size >= SCAN_PORTS) tags.push({ id: 'port-scan', warn: true, ports: tried.size });
     }

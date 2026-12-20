@@ -243,6 +243,16 @@ assert(!ids(pings(19, 1400), named).includes('icmp-tunnel'), 'a short MTU test')
 assert(ids(pings(600, 98), named).includes('icmp-tunnel'), 'small, but adds up');
 assert(!ids(pings(30, 500, { icmp: { 0: 30 } }), named).includes('icmp-tunnel'), 'only replies');
 
+// pass the hash, and admin shares
+const smbTo = (host, smb, o) => inside(host, 445, Object.assign({ smb: Object.assign({ ntlm: null, kerberos: false, shares: [] }, smb) }, o));
+const pth = verdicts(Array.from({ length: 5 }, (_, i) => smbTo(40 + i, { ntlm: 'CORP\\svc_backup' })));
+assert(pth.every((v) => v.tags.some((g) => g.id === 'ntlm-spread' && g.hosts === 5 && g.account === 'CORP\\svc_backup')), 'NTLM to five machines');
+assert(verdicts(Array.from({ length: 4 }, (_, i) => smbTo(40 + i, { ntlm: 'CORP\\me' }))).every((v) => !v.tags.length), 'four are fine');
+assert(verdicts(Array.from({ length: 5 }, (_, i) => smbTo(40 + i, { kerberos: true }))).every((v) => !v.tags.length), 'Kerberos everywhere');
+assert.deepStrictEqual(judge1([smbTo(9, { shares: ['IPC$', 'ADMIN$'] })]).tags.map((t) => [t.id, t.share]), [['admin-share', 'ADMIN$']]);
+assert.deepStrictEqual(ids([smbTo(9, { shares: ['C$'] })]), ['admin-share']);
+assert.deepStrictEqual(ids([smbTo(9, { shares: ['IPC$', 'PUBLIC', 'MEDIA$X'] })]), [], 'ordinary shares');
+
 // score
 const judge = judge1;
 assert.deepStrictEqual([judge([flow()], named).score, judge([flow()], named).level], [0, 'low']);

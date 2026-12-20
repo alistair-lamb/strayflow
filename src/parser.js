@@ -163,6 +163,45 @@
 
   // A sign-in sent in the clear: SMTP or POP3 AUTH, FTP or POP3 USER then PASS, IMAP LOGIN. A client that
   // switched to TLS first (STARTTLS) never shows these. Anonymous FTP doesn't count. f.user remembers a USER line.
+  // SMB2 requests, which are readable unless the session encrypts (SMB 3 can): how the client signed in (NTLM, with
+  // the account, or Kerberos) and which shares it opened.
+  const utf16 = (b, o, n) => { let s = ''; for (let i = 0; i + 1 < n && s.length < 128; i += 2) s += String.fromCharCode(b[o + i] | (b[o + i + 1] << 8)); return s; };
+  const KRB_OIDS = [[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x12, 0x01, 0x02, 0x02], [0x2a, 0x86, 0x48, 0x82, 0xf7, 0x12, 0x01, 0x02, 0x02]];
+  function find(b, from, to, bytes) {
+    outer: for (let i = from; i + bytes.length <= to; i++) { for (let j = 0; j < bytes.length; j++) if (b[i + j] !== bytes[j]) continue outer; return i; }
+    return -1;
+  }
+  const NTLMSSP = [0x4e, 0x54, 0x4c, 0x4d, 0x53, 0x53, 0x50, 0x00];
+  function peekSMB(f, b, o, end) {
+    const h = o + 4;
+    if (end - h < 72 || b[o] !== 0 || b[h] !== 0xfe || b[h + 1] !== 0x53 || b[h + 2] !== 0x4d || b[h + 3] !== 0x42) return;
+    const cmd = b[h + 12] | (b[h + 13] << 8), body = h + 64;
+    if (cmd === 1 && end - body >= 24) {                        // SESSION_SETUP
+      const at = h + (b[body + 12] | (b[body + 13] << 8)), len = b[body + 14] | (b[body + 15] << 8);
+      const stop = Math.min(end, at + len);
+      if (at < body || at >= stop) return;
+      const n = find(b, at, stop, NTLMSSP);
+      if (n >= 0 && n + 44 <= stop && b[n + 8] === 3) {         // AUTHENTICATE
+        const field = (p) => [b[p] | (b[p + 1] << 8), (b[p + 4] | (b[p + 5] << 8) | (b[p + 6] << 16)) + n];
+        const [dl, doff] = field(n + 28), [ul, uoff] = field(n + 36);
+        if (ul && uoff + ul <= stop) {
+          if (!f.smb) f.smb = { ntlm: null, kerberos: false, shares: [] };
+          const dom = dl && doff + dl <= stop ? utf16(b, doff, dl) : '';
+          f.smb.ntlm = (dom ? dom + '\\' : '') + utf16(b, uoff, ul);
+        }
+      } else if (n < 0 && KRB_OIDS.some((oid) => find(b, at, stop, oid) >= 0)) {
+        if (!f.smb) f.smb = { ntlm: null, kerberos: false, shares: [] };
+        f.smb.kerberos = true;
+      }
+    } else if (cmd === 3 && end - body >= 8) {                  // TREE_CONNECT
+      const at = h + (b[body + 4] | (b[body + 5] << 8)), len = b[body + 6] | (b[body + 7] << 8);
+      if (at < body || at + len > end || !len) return;
+      const share = utf16(b, at, len).split('\\').pop().toUpperCase();
+      if (!f.smb) f.smb = { ntlm: null, kerberos: false, shares: [] };
+      if (share && f.smb.shares.length < 20 && !f.smb.shares.includes(share)) f.smb.shares.push(share);
+    }
+  }
+
   function peekLogin(f, b, o, end) {
     if (b[o] < 65 || b[o] > 122) return;
     const line = ascii(b, o, Math.min(end - o, 120));
@@ -325,7 +364,7 @@
         s: clientIsSrc ? dst : src, sp: clientIsSrc ? dport : sport,
         first: ts, last: ts, pc: 0, ps: 0, bc: 0, bs: 0,
         syn: false, fin: false, rst: false, synack: false, peek: 0, stun: false,
-        sni: null, alpn: null, krb: null, answered: null, kbuf: null, tls: null, ja4: null, tlsv: null, cert: null, http: null, dns: null, icmp: null, l2: frameEth, mcast: false, hello: null, early: null, quic: null, binUp: -1, binDown: -1, isn: -1, sisn: -1, server: null, opens: null, beats: null, up: 0, down: 0, login: null, user: false, start: proto !== 6 && !(proto === 17 && (sport === 443 || dport === 443)),
+        sni: null, alpn: null, smb: null, krb: null, answered: null, kbuf: null, tls: null, ja4: null, tlsv: null, cert: null, http: null, dns: null, icmp: null, l2: frameEth, mcast: false, hello: null, early: null, quic: null, binUp: -1, binDown: -1, isn: -1, sisn: -1, server: null, opens: null, beats: null, up: 0, down: 0, login: null, user: false, start: proto !== 6 && !(proto === 17 && (sport === 443 || dport === 443)),
       };
       idx = flows.length;
       flows.push(f);
@@ -549,6 +588,9 @@
           peekQuic(f, pay, payEnd);
         } else if (f.sp === 88 && c2s && (proto === 17 || proto === 6)) {
           peekKerberos(f, proto, seq, pay, payEnd, ts);
+        } else if (proto === 6 && c2s && f.sp === 445 && f.peek < 40) {
+          f.peek++;
+          peekSMB(f, b, pay, payEnd);
         } else if (proto === 6 && c2s && f.peek < 40) {
           f.peek++;
           if (peekHello(f, seq, pay, payEnd)) { /* part of a ClientHello */ } else {

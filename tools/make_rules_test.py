@@ -1,4 +1,4 @@
-"""Synthetic capture for the network-behavior rules (dns-tunnel, nx-burst, admin-sweep, port-scan, kerberoast, name-poison, icmp-tunnel), plus a host doing
+"""Synthetic capture for the network-behavior rules (dns-tunnel, nx-burst, admin-sweep, port-scan, kerberoast, name-poison, icmp-tunnel, ntlm-spread, admin-share), plus a host doing
 nothing unusual. Run from the repo root: python3 tools/make_rules_test.py test/rules.pcap
 Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow"""
 import random, struct, sys
@@ -89,6 +89,28 @@ for i in range(40):
     ping(T0 + 100 + i * .5, "192.168.50.18", "203.0.113.50", 8, i, 600); ping(T0 + 100.05 + i * .5, "203.0.113.50", "192.168.50.18", 0, i, 600)
 for i in range(4):
     ping(T0 + 110 + i, "192.168.50.14", "8.8.8.8", 8, i, 56); ping(T0 + 110.02 + i, "8.8.8.8", "192.168.50.14", 0, i, 56)
+# 9. Pass the hash: one machine signs in with NTLM as CORP\\svc_backup on six others, and opens ADMIN$ on one.
+def smb2(cmd, body, mid):
+    hdr = struct.pack("<4sHHIHHIIQIIQ16s", b"\xfeSMB", 64, 0, 0, cmd, 1, 0, 0, mid, 0, 0, 0x1000, bytes(16))
+    m = hdr + body
+    return b"\x00" + len(m).to_bytes(3, "big") + m
+def u16(t): return t.encode("utf-16-le")
+def ntlm_auth(domain, user, ws):
+    d, u, w, nt = u16(domain), u16(user), u16(ws), bytes(24)
+    off = 64
+    def fld(x, o): return struct.pack("<HHI", len(x), len(x), o)
+    hdr = b"NTLMSSP\x00" + struct.pack("<I", 3) + fld(b"", off) + fld(nt, off + len(d) + len(u) + len(w)) + fld(d, off) + fld(u, off + len(d)) + fld(w, off + len(d) + len(u)) + fld(b"", off) + struct.pack("<I", 0xE2888215)
+    return hdr + d + u + w + nt
+def session_setup(blob): return struct.pack("<HBBIIHHQ", 25, 0, 1, 0, 0, 64 + 24, len(blob), 0) + blob
+def tree_connect(path): p = u16(path); return struct.pack("<HHHH", 9, 0, 64 + 8, len(p)) + p
+for h in range(6):
+    c, s, sp = "192.168.50.19", "192.168.50.%d" % (120 + h), 54000 + h
+    t = T0 + 105 + h
+    a = smb2(1, session_setup(ntlm_auth("CORP", "svc_backup", "WS19")), 2)
+    tc = smb2(3, tree_connect("\\\\192.168.50.%d\\%s" % (120 + h, "ADMIN$" if h == 0 else "IPC$")), 3)
+    tcp(t, c, sp, s, 445, 1000, 0, 0x02); tcp(t + .001, s, 445, c, sp, 7000, 1001, 0x12); tcp(t + .002, c, sp, s, 445, 1001, 7001, 0x10)
+    tcp(t + .003, c, sp, s, 445, 1001, 7001, 0x18, a); tcp(t + .004, s, 445, c, sp, 7001, 1001 + len(a), 0x18, bytes(80))
+    tcp(t + .005, c, sp, s, 445, 1001 + len(a), 7081, 0x18, tc); tcp(t + .006, c, sp, s, 445, 1001 + len(a) + len(tc), 7081, 0x11)
 # 5. ordinary: a few lookups, two typos, SMB to the NAS only
 for i, n in enumerate(["www.example.org", "mail.example.org", "api.example.org"]):
     lookup(T0 + 80 + i, "192.168.50.14", n, ip="198.51.100.%d" % (10 + i))

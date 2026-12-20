@@ -90,6 +90,8 @@ The score adds up a conversation's tags and stops at 100. Click a conversation t
 | `no-dns` | 35 | a public IP is contacted without looking up a name first, or an HTTP request names the bare IP as its host. Not counted for public DNS resolvers like 1.1.1.1 or for video calls (STUN) |
 | `dns-tunnel` | 35 | plain DNS asked for 20 or more different names under one domain, and they're long (typically 24+ characters before the domain) or mostly TXT or NULL lookups. Popular domains are left out. DNS over HTTPS or TLS hides this |
 | `nx-burst` | 30 | plain DNS got "no such domain" back for 10 or more different domains, the way malware with a domain generation algorithm (DGA) hunts for its server. Single-label names, local names and popular domains don't count |
+| `ntlm-spread` | 30 | one machine signed in over SMB with NTLM to 5 or more others, the pattern of pass the hash. Domain machines normally use Kerberos. Only visible while SMB isn't encrypted |
+| `admin-share` | 30 | a client opened C$, ADMIN$ or another hidden admin share on another machine, the way PsExec and its relatives start programs remotely |
 | `same-path` | 30 | one client asked three or more sites for the same page, the way FormBook hides among decoys |
 | `plain-443` | 30 | something other than TLS on port 443 |
 | `dyn-dns` | 30 | the destination has a dynamic DNS or tunnel name |
