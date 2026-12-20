@@ -195,6 +195,23 @@
 
   const QTYPES = { 1: 'A', 2: 'NS', 5: 'CNAME', 6: 'SOA', 10: 'NULL', 12: 'PTR', 15: 'MX', 16: 'TXT', 28: 'AAAA', 33: 'SRV', 64: 'SVCB', 65: 'HTTPS', 255: 'ANY' };
 
+  // An answer to a local name lookup: LLMNR (UDP 5355, DNS format) or NetBIOS name service (UDP 137, where the
+  // name is spelled as 32 letters A-P). Returns the lower-case name answered for, or null.
+  function nameAnswer(b, o, end, netbios) {
+    if (end - o < 12) return null;
+    const flags = (b[o + 2] << 8) | b[o + 3];
+    const qd = (b[o + 4] << 8) | b[o + 5], an = (b[o + 6] << 8) | b[o + 7];
+    if (!(flags & 0x8000) || (flags & 0xf) || !an || qd > 1) return null;
+    const [name] = dnsName(b, o + 12, o, end);
+    if (!name) return null;
+    if (!netbios) return name.toLowerCase();
+    const enc = name.split('.')[0];   // dnsName lower-cases, so the letters are a-p here
+    if (enc.length !== 32 || !/^[a-p]+$/.test(enc)) return null;
+    let out = '';
+    for (let i = 0; i < 30; i += 2) out += String.fromCharCode(((enc.charCodeAt(i) - 97) << 4) | (enc.charCodeAt(i + 1) - 97));
+    return out.replace(/[\s\0]+$/, '').toLowerCase() || null;
+  }
+
   function parseDNS(b, o, end) {
     if (end - o < 12) return null;
     const flags = (b[o + 2] << 8) | b[o + 3];
@@ -308,7 +325,7 @@
         s: clientIsSrc ? dst : src, sp: clientIsSrc ? dport : sport,
         first: ts, last: ts, pc: 0, ps: 0, bc: 0, bs: 0,
         syn: false, fin: false, rst: false, synack: false, peek: 0, stun: false,
-        sni: null, alpn: null, krb: null, kbuf: null, tls: null, ja4: null, tlsv: null, cert: null, http: null, dns: null, icmp: null, l2: frameEth, mcast: false, hello: null, early: null, quic: null, binUp: -1, binDown: -1, isn: -1, sisn: -1, server: null, opens: null, beats: null, up: 0, down: 0, login: null, user: false, start: proto !== 6 && !(proto === 17 && (sport === 443 || dport === 443)),
+        sni: null, alpn: null, krb: null, answered: null, kbuf: null, tls: null, ja4: null, tlsv: null, cert: null, http: null, dns: null, icmp: null, l2: frameEth, mcast: false, hello: null, early: null, quic: null, binUp: -1, binDown: -1, isn: -1, sisn: -1, server: null, opens: null, beats: null, up: 0, down: 0, login: null, user: false, start: proto !== 6 && !(proto === 17 && (sport === 443 || dport === 443)),
       };
       idx = flows.length;
       flows.push(f);
@@ -484,6 +501,13 @@
       }
       // application peeks on payload actually present in the capture
       if (pay >= 0 && payEnd > pay) {
+        if (proto === 17 && (sport === 5355 || sport === 137)) {
+          const name = nameAnswer(b, pay, payEnd, sport === 137);
+          if (name) {
+            if (!f.answered) f.answered = [];
+            if (f.answered.length < 100 && !f.answered.some((a) => a.by === src && a.name === name)) f.answered.push({ t: ts, by: src, name, via: sport === 137 ? 'NetBIOS' : 'LLMNR' });
+          }
+        }
         if (proto === 6 && c2s) {
           if (seq === f.isn && !f.opens) f.opens = b[pay] === 0x16 && b[pay + 1] === 0x03 ? 'tls' : 'other';
           // when the client speaks up again after a second of quiet; a single byte is only a TCP keep-alive

@@ -10,7 +10,7 @@
   // Threat lists only ever add: no list knows everything, so behavior alone can still reach 100.
   const KNOWN = { 'known-cert': 60, 'known-bad': 40, 'bad-network': 30 };
   const POINTS = {
-    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30, 'admin-sweep': 40, 'port-scan': 35, 'brute-force': 35, kerberoast: 45,
+    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30, 'admin-sweep': 40, 'port-scan': 35, 'brute-force': 35, kerberoast: 45, 'name-poison': 45,
     heartbeat: 25, periodic: 20, jittered: 20, 'no-sni': 20, 'tls-port': 15, upload: 15, 'old-browser': 15, 'script-ua': 10, 'same-size': 10, http: 10,
   };
   const HIGH = 60, MEDIUM = 40;
@@ -350,6 +350,20 @@
   // encryption, whose tickets crack offline. Windows asks for AES first; tools like Rubeus and Impacket's
   // GetUserSPNs ask for RC4. Renewing the logon ticket itself (krbtgt) doesn't count.
   const ROASTS = 3;
+
+  // LLMNR and NetBIOS poisoning (Responder, Inveigh): one machine answering local name lookups for many different
+  // names, or for "wpad", so others send it their logins. A machine normally only answers for its own name.
+  const POISONED = 3;
+  function poisoners(convs) {
+    const by = new Map();
+    for (const c of convs.values()) for (const f of c.flows) for (const a of f.answered || []) {
+      if (!by.has(a.by)) by.set(a.by, new Set());
+      by.get(a.by).add(a.name);
+    }
+    const out = new Map();
+    for (const [ip, names] of by) if (names.size >= POISONED || names.has('wpad')) out.set(ip, Array.from(names));
+    return out;
+  }
   const weak = (etypes) => etypes.some((e) => e === 23 || e === 24) && !etypes.some((e) => e === 17 || e === 18);
   function kerberoast(c) {
     if (c.sp !== 88) return null;
@@ -399,7 +413,7 @@
     return med < 5000 && sent.filter((x) => Math.abs(x - med) <= med * 0.1).length / sent.length >= 0.8;
   }
 
-  function triage(c, ctx, reached, shared, spread) {
+  function triage(c, ctx, reached, shared, spread, poison) {
     let periodic = periodicity(c.flows.map((f) => f.first));
     if (periodic && !periodic.steady && median(c.flows.map((f) => f.bc + f.bs)) > SMALL) periodic = null;
     const tags = [];
@@ -439,6 +453,8 @@
     if (leak) tags.push({ id: 'dns-tunnel', warn: true, ...leak });
     const nx = nxBurst(c, ctx);
     if (nx) tags.push({ id: 'nx-burst', warn: true, ...nx });
+    const liar = poison && c.flows.map((f) => (f.answered || []).find((a) => poison.has(a.by))).find(Boolean);
+    if (liar) tags.push({ id: 'name-poison', warn: true, by: liar.by, via: liar.via, names: poison.get(liar.by).length, examples: poison.get(liar.by).slice(0, 3) });
     const roast = kerberoast(c);
     if (roast) tags.push({ id: 'kerberoast', warn: true, ...roast });
     const guesses = c.grp ? null : bruteForce(c);
@@ -482,8 +498,8 @@
     }
     const shared = sharedPaths(convs);
     const out = new Map();
-    const spread = reach(convs);
-    for (const [key, c] of convs) out.set(key, triage(c, ctx, reached, shared, spread));
+    const spread = reach(convs), poison = poisoners(convs);
+    for (const [key, c] of convs) out.set(key, triage(c, ctx, reached, shared, spread, poison));
     return out;
   }
 

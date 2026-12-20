@@ -227,6 +227,14 @@ assert.deepStrictEqual(ids([kdc([1, 2, 3].map((n) => [spn(n), [18, 17, 23, 24, -
 assert.deepStrictEqual(ids([kdc([1, 2, 3].map((n) => ['krbtgt/CORP' + n, [23]]))]), [], 'renewing the logon ticket');
 assert.deepStrictEqual(ids([kdc([1, 1, 1].map((n) => [spn(n), [23]]))]), [], 'one service, asked three times');
 
+// LLMNR and NetBIOS poisoning
+const answer = (by, name, o) => flow(Object.assign({ c: by, s: '10.0.0.' + (30 + name.length), sp: 50000 + name.length, svc: '5355/udp', proto: 17, answered: [{ t: 0, by, name, via: 'LLMNR' }] }, o));
+const poisoned = verdicts(['fileserv', 'printr', 'sharepoint2'].map((n) => answer('10.0.0.66', n)));
+assert(poisoned.every((v) => v.tags.some((g) => g.id === 'name-poison' && g.names === 3 && g.by === '10.0.0.66')), 'three names');
+assert(verdicts([answer('10.0.0.66', 'wpad')]).every((v) => v.tags.some((g) => g.id === 'name-poison')), 'wpad');
+assert(verdicts([answer('10.0.0.7', 'laptop7'), answer('10.0.0.7', 'laptop7', { s: '10.0.0.40' })]).every((v) => !v.tags.length), 'a machine answering for itself');
+assert(verdicts(['a1', 'b22', 'c333'].map((n, i) => answer('10.0.0.' + (70 + i), n))).every((v) => !v.tags.length), 'three machines, one name each');
+
 // score
 const judge = judge1;
 assert.deepStrictEqual([judge([flow()], named).score, judge([flow()], named).level], [0, 'low']);
