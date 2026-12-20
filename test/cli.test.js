@@ -21,6 +21,14 @@ try {
   assert.deepStrictEqual([r.name, r.flows.length, r.meta.packets], ['demo.pcap', 269, 7460]);
   assert(fs.statSync(out).size < 100e3);
 
+  // the network-behavior rules, end to end from packets (made by tools/make_rules_test.py)
+  const rules = run([path.join(__dirname, 'rules.pcap'), '-n', '200']).stdout;
+  assert.match(rules, /192\.168\.50\.10 -> 192\.168\.50\.1 53\/udp.*\n.*dns-tunnel/);
+  assert.match(rules, /192\.168\.50\.11 -> 192\.168\.50\.1 53\/udp.*\n.*nx-burst/);
+  assert.strictEqual((rules.match(/192\.168\.50\.12 -> \S+ 445\/tcp.*\n.*admin-sweep/g) || []).length, 10);
+  assert.strictEqual((rules.match(/192\.168\.50\.13 -> 192\.168\.50\.20 .*\n.*port-scan/g) || []).length, 60);
+  assert(!/192\.168\.50\.14 ->/.test(rules), 'ordinary lookups, two typos');
+
   assert.strictEqual(run(['-', '-n', '1'], zlib.gzipSync(fs.readFileSync(demo))).stdout, run([demo, '-n', '1']).stdout, 'from standard input, gzipped');
   // the demo's beacon (203.0.113.66) is in documentation space, which threat lists rightly ignore, so look for its name
   const feed = path.join(dir, 'mine.csv');

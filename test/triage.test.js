@@ -193,6 +193,19 @@ assert.deepStrictEqual(ids([dnsTo(Array.from({ length: 12 }, (_, i) => ['randoml
 assert.deepStrictEqual(ids([dnsTo(Array.from({ length: 12 }, (_, i) => ['printer' + i + '.localdomain', 'A', 3]))], {}), [], 'local search suffixes');
 assert.deepStrictEqual(ids([dnsTo(Array.from({ length: 12 }, (_, i) => ['qx' + i + 'vbk.com', 'A', 0]))], {}), [], 'domains that do exist');
 
+// moving around inside the network
+const inside = (host, sp, o) => flow(Object.assign({ c: '10.0.0.5', s: '10.0.0.' + host, sp, svc: sp + '/tcp', proto: 6 }, o));
+const sweep = verdicts(Array.from({ length: 8 }, (_, i) => inside(20 + i, 445)));
+assert(sweep.every((v) => v.tags.some((g) => g.id === 'admin-sweep' && g.hosts === 8)), 'SMB to eight machines');
+assert(verdicts(Array.from({ length: 7 }, (_, i) => inside(20 + i, 445))).every((v) => !v.tags.length), 'seven are fine');
+assert(verdicts(Array.from({ length: 8 }, (_, i) => inside(20 + i, 80))).every((v) => !v.tags.length), 'not an admin port');
+assert(verdicts(Array.from({ length: 8 }, (_, i) => inside(20 + i, 445, { c: '10.0.0.' + (100 + i) }))).every((v) => !v.tags.length), 'eight different clients');
+assert(verdicts(Array.from({ length: 8 }, (_, i) => inside(20 + i, 5353, { proto: 17, svc: '5353/udp' }))).every((v) => !v.tags.length), 'UDP discovery');
+const scan = verdicts(Array.from({ length: 50 }, (_, i) => inside(9, 1000 + i)));
+assert(scan.every((v) => v.tags.some((g) => g.id === 'port-scan' && g.ports === 50)), 'fifty ports on one server');
+assert(verdicts(Array.from({ length: 49 }, (_, i) => inside(9, 1000 + i))).every((v) => !v.tags.length), 'forty-nine are fine');
+assert(verdicts(Array.from({ length: 50 }, (_, i) => inside(9 + i, 1000))).every((v) => !v.tags.length), 'one port on fifty servers');
+
 // score
 const judge = judge1;
 assert.deepStrictEqual([judge([flow()], named).score, judge([flow()], named).level], [0, 'low']);
