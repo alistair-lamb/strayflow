@@ -2387,13 +2387,15 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
     return ctx.resolved.has(c.s) ? 'dns' : 'claimed';
   }
 
-  // Suspicious traffic is never hidden: not when it scores high, and not on weak evidence if any warning tag is set.
+  // Suspicious traffic is never hidden: not when it scores high, and not on weak evidence once it reaches medium.
+  // A listed site that only picks up a low-scoring tag (an app polling every 30 s, say) is the noise the list is for,
+  // even when its name came from SNI alone, as it does behind DNS over HTTPS.
   // A well-known site with a self-signed certificate may be someone in the middle, so that always shows too,
   // and so does anything on a threat list.
   function shouldHide(c, verdict, lists, ctx) {
     if (verdict.level === 'high' || verdict.tags.some((t) => t.id === 'self-signed' || t.id in KNOWN)) return false;
     const why = match(c, lists, ctx);
-    return !!why && !((why === 'claimed' || why === 'owner') && verdict.tags.some((t) => t.warn));
+    return !!why && !((why === 'claimed' || why === 'owner') && verdict.level !== 'low');
   }
 
   const api = { parseList, match, shouldHide };
