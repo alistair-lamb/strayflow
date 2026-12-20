@@ -206,6 +206,16 @@ assert(scan.every((v) => v.tags.some((g) => g.id === 'port-scan' && g.ports === 
 assert(verdicts(Array.from({ length: 49 }, (_, i) => inside(9, 1000 + i))).every((v) => !v.tags.length), 'forty-nine are fine');
 assert(verdicts(Array.from({ length: 50 }, (_, i) => inside(9 + i, 1000))).every((v) => !v.tags.length), 'one port on fifty servers');
 
+// password guessing
+const tries = (n, o) => Array.from({ length: n }, (_, i) => flow(Object.assign({ s: '10.0.0.9', sp: 22, svc: '22/tcp', first: i * 3, last: i * 3 + 1.5, bc: 900, bs: 1400 }, o)));
+const guessed = (flows) => ids(flows).includes('brute-force');   // guessing tools also keep a rhythm, so other tags come along
+assert(guessed(tries(20)));
+assert.strictEqual(judge1(tries(25)).tags.find((t) => t.id === 'brute-force').tries, 25);
+assert(!guessed(tries(19)), 'nineteen are fine');
+assert(!guessed(tries(20, { sp: 8080, svc: '8080/tcp' })), 'not a login service');
+assert(!guessed(tries(20, { bs: 5e6 })), 'big transfers');
+assert(!guessed(tries(20).map((f, i) => Object.assign(f, { last: f.first + (i < 10 ? 1 : 600) }))), 'mostly real sessions');
+
 // score
 const judge = judge1;
 assert.deepStrictEqual([judge([flow()], named).score, judge([flow()], named).level], [0, 'low']);

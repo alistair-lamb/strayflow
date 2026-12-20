@@ -10,7 +10,7 @@
   // Threat lists only ever add: no list knows everything, so behavior alone can still reach 100.
   const KNOWN = { 'known-cert': 60, 'known-bad': 40, 'bad-network': 30 };
   const POINTS = {
-    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30, 'admin-sweep': 40, 'port-scan': 35,
+    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30, 'admin-sweep': 40, 'port-scan': 35, 'brute-force': 35,
     heartbeat: 25, periodic: 20, jittered: 20, 'no-sni': 20, 'tls-port': 15, upload: 15, 'old-browser': 15, 'script-ua': 10, 'same-size': 10, http: 10,
   };
   const HIGH = 60, MEDIUM = 40;
@@ -340,6 +340,16 @@
   // RDP, WinRM, SSH, Telnet, VNC), the way an attacker moves from one machine to the next, and how many ports it tried
   // on any one server, the way a port scan does. TCP only, so discovery chatter over UDP doesn't count.
   const ADMIN = new Set([22, 23, 135, 139, 445, 3389, 5900, 5985, 5986]);
+
+  // Password guessing: one client opening many short, small sessions to a login service on one server. Each guess
+  // is a fresh connection that's over in seconds. A real login keeps its session open, or opens a handful.
+  const LOGIN = new Set([21, 22, 23, 25, 110, 143, 389, 445, 465, 587, 993, 995, 1433, 3306, 3389, 5432, 5900, 5985, 5986]);
+  const GUESSES = 20;
+  function bruteForce(c) {
+    if (c.proto !== 6 || !LOGIN.has(c.sp)) return null;
+    const short = c.flows.filter((f) => f.last - f.first < 10 && f.bc + f.bs < 20000);
+    return short.length >= GUESSES && short.length / c.flows.length >= 0.8 ? { tries: short.length } : null;
+  }
   const SWEEP_HOSTS = 8, SCAN_PORTS = 50;
   function reach(convs) {
     const admin = new Map(), ports = new Map();
@@ -417,6 +427,8 @@
     if (leak) tags.push({ id: 'dns-tunnel', warn: true, ...leak });
     const nx = nxBurst(c, ctx);
     if (nx) tags.push({ id: 'nx-burst', warn: true, ...nx });
+    const guesses = c.grp ? null : bruteForce(c);
+    if (guesses) tags.push({ id: 'brute-force', warn: true, ...guesses });
     if (spread && !c.grp && c.proto === 6) {
       const client = c.flows[0].c;
       const swept = ADMIN.has(c.sp) && isPrivate(c.s) && spread.admin.get(client);

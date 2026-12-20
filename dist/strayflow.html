@@ -842,7 +842,7 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
     return [labels.join('.').toLowerCase(), next >= 0 ? next : p];
   }
 
-  const QTYPES = { 1: 'A', 2: 'NS', 5: 'CNAME', 6: 'SOA', 12: 'PTR', 15: 'MX', 16: 'TXT', 28: 'AAAA', 33: 'SRV', 64: 'SVCB', 65: 'HTTPS', 255: 'ANY' };
+  const QTYPES = { 1: 'A', 2: 'NS', 5: 'CNAME', 6: 'SOA', 10: 'NULL', 12: 'PTR', 15: 'MX', 16: 'TXT', 28: 'AAAA', 33: 'SRV', 64: 'SVCB', 65: 'HTTPS', 255: 'ANY' };
 
   function parseDNS(b, o, end) {
     if (end - o < 12) return null;
@@ -1978,7 +1978,7 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
   // Threat lists only ever add: no list knows everything, so behavior alone can still reach 100.
   const KNOWN = { 'known-cert': 60, 'known-bad': 40, 'bad-network': 30 };
   const POINTS = {
-    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30, 'admin-sweep': 40, 'port-scan': 35,
+    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35, 'nx-burst': 30, 'admin-sweep': 40, 'port-scan': 35, 'brute-force': 35,
     heartbeat: 25, periodic: 20, jittered: 20, 'no-sni': 20, 'tls-port': 15, upload: 15, 'old-browser': 15, 'script-ua': 10, 'same-size': 10, http: 10,
   };
   const HIGH = 60, MEDIUM = 40;
@@ -2308,6 +2308,16 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
   // RDP, WinRM, SSH, Telnet, VNC), the way an attacker moves from one machine to the next, and how many ports it tried
   // on any one server, the way a port scan does. TCP only, so discovery chatter over UDP doesn't count.
   const ADMIN = new Set([22, 23, 135, 139, 445, 3389, 5900, 5985, 5986]);
+
+  // Password guessing: one client opening many short, small sessions to a login service on one server. Each guess
+  // is a fresh connection that's over in seconds. A real login keeps its session open, or opens a handful.
+  const LOGIN = new Set([21, 22, 23, 25, 110, 143, 389, 445, 465, 587, 993, 995, 1433, 3306, 3389, 5432, 5900, 5985, 5986]);
+  const GUESSES = 20;
+  function bruteForce(c) {
+    if (c.proto !== 6 || !LOGIN.has(c.sp)) return null;
+    const short = c.flows.filter((f) => f.last - f.first < 10 && f.bc + f.bs < 20000);
+    return short.length >= GUESSES && short.length / c.flows.length >= 0.8 ? { tries: short.length } : null;
+  }
   const SWEEP_HOSTS = 8, SCAN_PORTS = 50;
   function reach(convs) {
     const admin = new Map(), ports = new Map();
@@ -2385,6 +2395,8 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
     if (leak) tags.push({ id: 'dns-tunnel', warn: true, ...leak });
     const nx = nxBurst(c, ctx);
     if (nx) tags.push({ id: 'nx-burst', warn: true, ...nx });
+    const guesses = c.grp ? null : bruteForce(c);
+    if (guesses) tags.push({ id: 'brute-force', warn: true, ...guesses });
     if (spread && !c.grp && c.proto === 6) {
       const client = c.flows[0].c;
       const swept = ADMIN.has(c.sp) && isPrivate(c.s) && spread.admin.get(client);
@@ -4486,6 +4498,7 @@ zzux.com
     'nx-burst': (t, g) => g.domains + ' domains that don\'t exist, like ' + g.examples[0],
     'admin-sweep': (t, g) => 'admin ports on ' + g.hosts + ' inside machines',
     'port-scan': (t, g) => g.ports + ' ports tried on this server',
+    'brute-force': (t, g) => g.tries + ' short login attempts',
     'new-cert': (t, g) => 'certificate issued ' + (g.age < 86400 ? 'under a day' : Math.floor(g.age / 86400) + (g.age < 172800 ? ' day' : ' days')) + ' earlier',
     'no-sni': () => 'TLS, no SNI',
     'tls-port': () => 'TLS on an unusual port',
@@ -4520,6 +4533,7 @@ zzux.com
     'nx-burst': 'Lots of lookups for domains that don\'t exist. Malware with a domain generation algorithm tries made-up names until it finds its server.',
     'admin-sweep': 'This machine reached SMB, RDP, WinRM, SSH or similar on many other machines inside the network. That\'s how attackers spread, and how admins work, so check which it is.',
     'port-scan': 'One client tried many ports on one server, the way a port scan does.',
+    'brute-force': 'Many quick, small sessions to a login service, the way password guessing and spraying tools work.',
     'new-cert': 'The certificate was issued less than three days before this traffic, on a site that isn\'t on the popular list. Fresh command servers often look like this, though some real sites renew that often too.',
     'no-sni': 'The client never said which site it wanted. Browsers almost always do.',
     'tls-port': 'Encrypted traffic on a port that rarely carries it.',
