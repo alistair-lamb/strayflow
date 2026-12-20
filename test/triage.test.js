@@ -167,6 +167,21 @@ assert(verdicts([1, 2, 3].map((n) => site(n, '/favicon.ico'))).every((v) => !v.t
 assert(verdicts([1, 2, 3].map((n) => site(n, '/'))).every((v) => !v.tags.some((g) => g.id === 'same-path')), 'front pages');
 assert(verdicts([1, 2, 3].map((n) => site(n, '/n8ba/', { c: '10.0.0.' + n }))).every((v) => !v.tags.some((g) => g.id === 'same-path')), 'three different clients');
 
+// data smuggled out through DNS
+const dnsTo = (qs, o) => flow(Object.assign({ s: '192.168.1.1', sp: 53, proto: 17, svc: '53/udp', dns: qs.map(([qname, qtype = 'A', rcode = 0]) => ({ qname, qtype, rcode, answers: [], done: true })) }, o));
+const hexName = (i, base) => (i.toString(16).padStart(8, '0') + 'a3f9c2e17b4d5e6f80912ab4c').slice(0, 30) + '.' + base;
+assert.strictEqual(T.baseDomain('a.b.example.co.uk'), 'example.co.uk');
+assert.strictEqual(T.baseDomain('x.y.example.com.'), 'example.com');
+const tun = judge1([dnsTo(Array.from({ length: 25 }, (_, i) => [hexName(i, 'evil-c2.net')]))], {});
+assert.deepStrictEqual(tun.tags.map((t) => t.id), ['dns-tunnel']);
+assert.deepStrictEqual([tun.tags[0].domain, tun.tags[0].names, tun.tags[0].txt], ['evil-c2.net', 25, false]);
+assert.deepStrictEqual(ids([dnsTo(Array.from({ length: 19 }, (_, i) => [hexName(i, 'evil-c2.net')]))], {}), [], 'too few names');
+assert.deepStrictEqual(ids([dnsTo(Array.from({ length: 30 }, (_, i) => ['host' + i + '.example.net']))], {}), [], 'many short names');
+assert.strictEqual(judge1([dnsTo(Array.from({ length: 30 }, (_, i) => ['k' + i + '.example.net', 'TXT']))], {}).tags[0].txt, true, 'mostly TXT');
+assert.deepStrictEqual(ids([dnsTo(Array.from({ length: 25 }, (_, i) => [hexName(i, 'mcafee.com')]))], { popular: new Set(['mcafee.com']) }), [], 'a popular domain');
+assert.deepStrictEqual(ids([dnsTo(Array.from({ length: 25 }, (_, i) => [hexName(i, 'in-addr.arpa')]))], {}), [], 'reverse lookups');
+assert.deepStrictEqual(ids([dnsTo(Array.from({ length: 25 }, (_, i) => [hexName(i, 'evil-c2.net')]), { sp: 5353, svc: '5353/udp' })], {}), [], 'only real DNS');
+
 // score
 const judge = judge1;
 assert.deepStrictEqual([judge([flow()], named).score, judge([flow()], named).level], [0, 'low']);

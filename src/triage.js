@@ -10,7 +10,7 @@
   // Threat lists only ever add: no list knows everything, so behavior alone can still reach 100.
   const KNOWN = { 'known-cert': 60, 'known-bad': 40, 'bad-network': 30 };
   const POINTS = {
-    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15,
+    ...KNOWN, 'no-ua': 40, 'clear-login': 40, 'no-dns': 35, 'same-path': 30, 'plain-443': 30, 'dyn-dns': 30, 'self-signed': 25, 'long-cert': 25, 'new-cert': 15, 'dns-tunnel': 35,
     heartbeat: 25, periodic: 20, jittered: 20, 'no-sni': 20, 'tls-port': 15, upload: 15, 'old-browser': 15, 'script-ua': 10, 'same-size': 10, http: 10,
   };
   const HIGH = 60, MEDIUM = 40;
@@ -278,6 +278,44 @@
 
   const tunnel = (f) => !!(f.http && f.http.length && f.http.every((h) => h.method === 'CONNECT'));
 
+  // The registered domain a name sits under: the last two labels, or three under a country's own second level (co.uk).
+  function baseDomain(name) {
+    const l = name.toLowerCase().replace(/\.$/, '').split('.');
+    if (l.length < 3) return l.join('.');
+    const n = l[l.length - 1].length === 2 && l[l.length - 2].length <= 3 ? 3 : 2;
+    return l.slice(-n).join('.');
+  }
+  const LOCAL = /(^|\.)(local|lan|home|internal|localdomain|home\.arpa|in-addr\.arpa|ip6\.arpa)$/i;
+
+  // Data smuggled out through DNS: many different long names under one domain, or most of them asking for TXT or NULL
+  // records, which can carry data back. Only plain DNS shows this; DNS over HTTPS or TLS hides it. Popular domains are
+  // left out, since only whoever runs a domain's own name servers can receive what's sent this way.
+  const TUNNEL_NAMES = 20, TUNNEL_LABEL = 24;
+  function dnsTunnel(c, ctx) {
+    if (c.sp !== 53) return null;
+    const by = new Map();
+    for (const f of c.flows) {
+      for (const q of f.dns || []) {
+        const name = q.qname && q.qname.toLowerCase().replace(/\.$/, '');
+        if (!name || LOCAL.test(name)) continue;
+        const base = baseDomain(name);
+        if (name === base || (ctx.popular && inDomains(base, ctx.popular))) continue;
+        let d = by.get(base);
+        if (!d) by.set(base, d = { names: new Set(), lens: [], txt: 0, n: 0 });
+        d.n++;
+        if (q.qtype === 'TXT' || q.qtype === 'NULL') d.txt++;
+        if (!d.names.has(name) && d.names.size < 5000) { d.names.add(name); d.lens.push(name.length - base.length - 1); }
+      }
+    }
+    let best = null;
+    for (const [domain, d] of by) {
+      if (d.names.size < TUNNEL_NAMES) continue;
+      const long = median(d.lens) >= TUNNEL_LABEL, txt = d.txt / d.n >= 0.5;
+      if ((long || txt) && (!best || d.names.size > best.names)) best = { domain, names: d.names.size, txt };
+    }
+    return best;
+  }
+
   const popularName = (c, ctx) => !!ctx.popular && (ctx.names[c.s] || []).some((n) => inDomains(n, ctx.popular));
 
   function noDns(c, ctx) {
@@ -333,6 +371,8 @@
       const same = samePath(c, shared);
       if (same) tags.push({ id: 'same-path', warn: true, ...same });
     }
+    const leak = dnsTunnel(c, ctx);
+    if (leak) tags.push({ id: 'dns-tunnel', warn: true, ...leak });
     const beat = c.grp ? null : heartbeat(c);
     // A timer alone isn't risky: chat apps and mail keep one too. So it scores unless the server is a well-known
     // popular service, judged by name and never by address. Whether the name was looked up is no-dns's job.
@@ -369,7 +409,7 @@
     return out;
   }
 
-  const api = { POINTS, KNOWN, HIGH, analyze, oldBrowser, scriptOf, label, isGroupIP, convKey, periodicity, rhythm, isPrivate, inDomains, parseDomains };
+  const api = { POINTS, KNOWN, HIGH, analyze, baseDomain, oldBrowser, scriptOf, label, isGroupIP, convKey, periodicity, rhythm, isPrivate, inDomains, parseDomains };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.StrayflowTriage = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);
