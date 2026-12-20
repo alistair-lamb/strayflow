@@ -190,7 +190,7 @@ example.com          # and its subdomains
 Popular isn't the same as safe, so the built-in list leaves out sites where anyone can host content or run a command channel (GitHub, Dropbox, Discord, the big clouds), the makers of remote-access tools, and anything on a threat feed. A name that merely sounds like one of those is left out until someone has checked it. Hiding also has limits:
 
 - A conversation that scores 60 or more stays visible.
-- If a site's name came only from the client's own SNI or Host header, which malware can fake, any warning tag keeps it visible. The same goes for matches by network.
+- If a site's name came only from the client's own SNI or Host header, which malware can fake, a medium score keeps it visible. The same goes for matches by network. A low score still hides, so an app polling a popular site, or a browser using DNS over HTTPS, doesn't clutter the view.
 - A popular site with a self-signed certificate always stays visible, because that could be someone in the middle. So does anything on a threat list.
 
 Your list stays in the browser and is forgotten when you close the page. **Update the built-in lists**, in the same menu, downloads the newest ones from this repository. That click is the only time strayflow goes online, and it sends nothing. (The [live demo](https://alistair-lamb.github.io/strayflow/dist/strayflow.html) also gets the newest threat intel when it opens; your own copy doesn't.) The built-in lists are made by `tools/make_sitelist.py` and `tools/make_dyndns.py`, which also document the sources.

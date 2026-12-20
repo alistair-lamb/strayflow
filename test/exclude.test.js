@@ -33,7 +33,8 @@ assert.strictEqual(own('142.251.45.14'), 'owner');
 assert.strictEqual(own('17.57.144.119'), 'owner');
 assert.strictEqual(own('142.251.210.142', { '142.251.210.142': ['script.google.com'] }), null, 'a name outranks the network');
 for (const rented of ['34.64.0.1', '104.18.32.47', '151.101.2.137', '3.5.140.2', '20.50.2.1']) assert.strictEqual(own(rented), null, rented);
-assert.strictEqual(X.shouldHide({ c: '10.0.0.5', s: '142.251.45.14' }, { level: 'low', tags: [{ warn: true }] }, [L], { names: {}, resolved: new Set(), owners }), false);
+assert.strictEqual(X.shouldHide({ c: '10.0.0.5', s: '142.251.45.14' }, { level: 'low', tags: [{ warn: true }] }, [L], { names: {}, resolved: new Set(), owners }), true, 'low on an owner network');
+assert.strictEqual(X.shouldHide({ c: '10.0.0.5', s: '142.251.45.14' }, { level: 'medium', tags: [{ warn: true }] }, [L], { names: {}, resolved: new Set(), owners }), false, 'medium on an owner network');
 
 // suspicious traffic stays visible
 const verdict = (level, warn) => ({ level, tags: warn ? [{ id: 'x', warn: true }] : [] });
@@ -42,7 +43,9 @@ assert.strictEqual(hide(verdict('low')), true);
 assert.strictEqual(hide(verdict('medium', true)), true, 'a real DNS answer for a listed site');
 assert.strictEqual(hide(verdict('high', true)), false);
 assert.strictEqual(hide(verdict('low'), false), true);
-assert.strictEqual(hide(verdict('low', true), false), false, 'a faked SNI does not buy cover');
+assert.strictEqual(hide(verdict('low', true), false), true, 'a low tag on a listed SNI name (DNS over HTTPS, app polling)');
+assert.strictEqual(hide(verdict('medium', true), false), false, 'a possibly faked SNI does not buy cover at medium');
+assert.strictEqual(hide({ level: 'low', tags: [{ id: 'known-bad', warn: true }] }, false), false, 'a threat list hit always shows');
 
 assert.strictEqual(hide({ level: 'low', tags: [{ id: 'self-signed', warn: true }] }), false, 'a listed site with a self-signed certificate');
 
