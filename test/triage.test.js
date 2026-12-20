@@ -146,7 +146,7 @@ assert.strictEqual(T.oldBrowser(chrome(70), 0), null, 'no real clock, no verdict
 // a proxy tunnel, encrypted DNS and video calls
 const tunnelled = [flow({ sp: 80, svc: '80/tcp', tls: 'full', sni: 'proxy.example', http: [{ t: at, method: 'CONNECT', host: 'proxy.example:443', uri: 'proxy.example:443', ua: null }] })];
 assert.deepStrictEqual(ids(tunnelled, named), [], 'HTTP CONNECT, then TLS inside');
-assert.deepStrictEqual(ids([flow({ sp: 4444, svc: '4444/tcp', tls: 'full', sni: 'odd.example' })], named), ['tls-port'], 'without the tunnel it still counts');
+assert.deepStrictEqual(ids([flow({ sp: 8999, svc: '8999/tcp', tls: 'full', sni: 'odd.example' })], named), ['tls-port'], 'without the tunnel it still counts');
 assert.deepStrictEqual(ids([flow({ s: '1.1.1.1', tls: 'full', start: true })], { names: {}, dnsSeen: true }), [], 'encrypted DNS to a public resolver');
 assert.deepStrictEqual(ids([flow({ s: '203.0.113.9', tls: 'full', start: true })], { names: {}, dnsSeen: true }), ['no-dns', 'no-sni'], 'any other bare address');
 assert.deepStrictEqual(ids([flow({ proto: 17, sp: 3478, svc: '3478/udp', start: true, stun: true })], { names: {}, dnsSeen: true }), [], 'a video call');
@@ -294,6 +294,28 @@ assert(tagsOf([flow({ s: '8.8.8.8', sp: 53, svc: '53/tcp', dnsBig: 65526 })], na
 // DNS tunneling counts lookups across every resolver a client uses, and TXT needs fewer names
 const split = Array.from({ length: 12 }, (_, i) => dnsTo([['l.' + i + '.ns.tunnel-c2.pl', 'TXT']], { s: i % 2 ? '192.168.1.1' : '8.8.8.8', first: i }));
 assert(tagsOf(split).every((t) => t.includes('dns-tunnel')), 'twelve TXT names over two resolvers');
+
+// more Active Directory: captures that start mid-connection, DCShadow, DPAPI, logs, DCOM, and C2 odds and ends
+assert(tagsOf([rpcTo(49667, { unbound: { calls: 6, ops: { 0: 2, 12: 1, 3: 1 }, sealed: true } })])[0].includes('dcsync'), 'DCSync by its call pattern');
+assert(!tagsOf([rpcTo(49667, { unbound: { calls: 6, ops: { 0: 2, 12: 1, 3: 1 }, sealed: false } })])[0].includes('dcsync'), 'not sealed');
+assert(!tagsOf([rpcTo(1025, { unbound: { calls: 6, ops: { 0: 2, 12: 1, 3: 1 }, sealed: true } })])[0].includes('dcsync'), 'not a dynamic port');
+assert(tagsOf([rpcTo(389, null, { dsa: 'GC/' })])[0].includes('dcshadow'), 'a GC/ service name over LDAP');
+assert(tagsOf([rpcTo(49667, { drsuapi: { calls: 1, ops: { 5: 1 } } })])[0].includes('dcshadow'), 'DRSReplicaAdd');
+assert(tagsOf([rpcTo(445, null, { dpapiKey: true })])[0].includes('dpapi-domain-key'));
+assert(tagsOf([rpcTo(445, { eventlog: { calls: 1, ops: { 0: 1 } } })])[0].includes('log-clear'));
+assert(tagsOf([rpcTo(445, { eventlog6: { calls: 1, ops: { 6: 1 } } })])[0].includes('log-clear'));
+assert.deepStrictEqual(judge1([rpcTo(445, { eventlog6: { calls: 2, ops: { 17: 2 } } })]).tags.map((t) => [t.id, t.warn]), [['remote-eventlog', false]], 'reading logs is context');
+assert.strictEqual(judge1([rpcTo(135, null, { dcom: 'MMC20.Application' })]).tags.find((t) => t.id === 'remote-dcom').object, 'MMC20.Application');
+assert(tagsOf([rpcTo(135, { epm: { calls: 1, ops: { 2: 1 } } }, { bs: 40000 })])[0].includes('rpc-scan'), 'one lookup, everything listed');
+assert(!tagsOf([rpcTo(135, { epm: { calls: 1, ops: { 3: 1 } } }, { bs: 400 })])[0].includes('rpc-scan'), 'asking for one service');
+const site_ = (name) => ids([flow({ sp: 80, svc: '80/tcp' })], { names: { '203.0.113.9': [name] } });
+assert(site_('db54a845.top').includes('random-name'), 'hex');
+assert(site_('xkqzvbtrmplkwd.com').includes('random-name'), 'no vowels');
+assert(!site_('deadbeef.com').includes('random-name'), 'letters only');
+assert(!site_('wonderfulpictures.com').includes('random-name'), 'a real word');
+assert(!ids([flow({ sp: 80, svc: '80/tcp' })], { names: { '203.0.113.9': ['db54a845.top'] }, popular: new Set(['db54a845.top']) }).includes('random-name'), 'popular');
+assert(ids([flow({ sp: 4444, svc: '4444/tcp' })], named).includes('msf-port'));
+assert(ids([flow({ sp: 50123, cp: 4444, svc: '50123/tcp' })], named).includes('msf-port'), 'either end');
 
 // score
 const judge = judge1;

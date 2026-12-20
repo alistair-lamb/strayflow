@@ -24,7 +24,7 @@
   const { readServer } = root.StrayflowCert || require('./cert.js');
   const { ja4 } = root.StrayflowJA4 || require('./ja4.js');
   const { readRequest: readKerberos, readReply: readKerberosReply } = root.StrayflowKerberos || require('./kerberos.js');
-  const { readPDU } = root.StrayflowRPC || require('./dcerpc.js');
+  const { readPDU, lateralClass } = root.StrayflowRPC || require('./dcerpc.js');
 
   const SERVICE_PORTS = new Set([
     20, 21, 22, 23, 25, 53, 67, 68, 69, 80, 81, 88, 110, 111, 119, 123, 135, 137, 138, 139,
@@ -173,6 +173,7 @@
     return -1;
   }
   const PIPES = new Set(['srvsvc', 'samr', 'lsarpc', 'wkssvc', 'svcctl', 'atsvc', 'winreg', 'netlogon', 'spoolss', 'efsrpc', 'drsuapi']);
+  const NTDSDSA = Array.from('nTDSDSA', (c) => c.charCodeAt(0)), GC_SPN = Array.from('GC/', (c) => c.charCodeAt(0)), SPN_ATTR = Array.from('servicePrincipalName', (c) => c.charCodeAt(0));
   const NTLMSSP = [0x4e, 0x54, 0x4c, 0x4d, 0x53, 0x53, 0x50, 0x00];
   // DCE/RPC PDUs from the client, back to back: binds name the service, requests say which operation it called.
   function peekRPC(f, b, o, end) {
@@ -190,14 +191,40 @@
         const s = f.rpc[f.rpcCtx[r.ctx]];
         s.calls++;
         if (s.ops[r.opnum] || Object.keys(s.ops).length < 32) s.ops[r.opnum] = (s.ops[r.opnum] || 0) + 1;
+      } else if (r && !r.bind && !f.rpcCtx) {
+        // the capture began after the bind, so the service has no name: keep the calls anyway
+        if (!f.rpc) f.rpc = {};
+        const s = f.rpc.unbound || (f.rpc.unbound = { calls: 0, ops: {}, sealed: false });
+        s.calls++;
+        if (s.ops[r.opnum] || Object.keys(s.ops).length < 32) s.ops[r.opnum] = (s.ops[r.opnum] || 0) + 1;
+        if (b[o + 10] | b[o + 11]) s.sealed = true;
       }
+      if (f.sp === 135 && !f.dcom) f.dcom = lateralClass(b, o, end);
       const len = b[o + 8] | (b[o + 9] << 8);
       if (len < 16) return;
       o += len;
     }
   }
 
+  const BCKUPKEY = [0x42, 0, 0x43, 0, 0x4b, 0, 0x55, 0, 0x50, 0, 0x4b, 0, 0x45, 0, 0x59, 0];   // "BCKUPKEY" in UTF-16
+  // SMB1 (still spoken by Impacket and old systems): no full parse, just the RPC and the sign-in it carries
+  function smb1Message(f, b, o, end) {
+    const n = find(b, o, end, NTLMSSP);
+    if (n >= 0 && n + 44 <= end && b[n + 8] === 3) {
+      const ul = b[n + 36] | (b[n + 37] << 8), uoff = n + (b[n + 40] | (b[n + 41] << 8) | (b[n + 42] << 16));
+      const dl = b[n + 28] | (b[n + 29] << 8), doff = n + (b[n + 32] | (b[n + 33] << 8) | (b[n + 34] << 16));
+      if (ul && uoff + ul <= end) {
+        if (!f.smb) f.smb = { ntlm: null, kerberos: false, shares: [], pipes: [] };
+        f.smb.ntlm = (dl && doff + dl <= end ? utf16(b, doff, dl) + '\\' : '') + utf16(b, uoff, ul);
+      }
+    }
+    for (let i = o + 32; i + 24 <= end; i++) {
+      if (b[i] === 5 && b[i + 1] === 0 && (b[i + 2] === 0 || b[i + 2] === 11 || b[i + 2] === 14) && (b[i + 4] & 0x10)) { peekRPC(f, b, i, end); break; }
+    }
+  }
+
   function peekSMB(f, b, o, end) {   // a segment can hold several messages back to back
+    if (!f.dpapiKey && find(b, o, end, BCKUPKEY) >= 0) f.dpapiKey = true;   // asking for the domain's DPAPI backup key secret
     for (let n = 0; n < 8 && o + 4 < end && b[o] === 0; n++) {
       const len = (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3];
       if (len < 16) return;
@@ -207,6 +234,7 @@
   }
   function smbMessage(f, b, o, end) {
     const h = o + 4;
+    if (end - h >= 32 && b[h] === 0xff && b[h + 1] === 0x53 && b[h + 2] === 0x4d && b[h + 3] === 0x42) return smb1Message(f, b, h, end);
     // SMB 3.1.1 compression header with a size no real message has: the SMBGhost exploit (CVE-2020-0796)
     if (end - h >= 16 && b[h] === 0xfc && b[h + 1] === 0x53 && b[h + 2] === 0x4d && b[h + 3] === 0x42) {
       const u32 = (p) => (b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24)) >>> 0;
@@ -421,7 +449,7 @@
         s: clientIsSrc ? dst : src, sp: clientIsSrc ? dport : sport,
         first: ts, last: ts, pc: 0, ps: 0, bc: 0, bs: 0,
         syn: false, fin: false, rst: false, synack: false, peek: 0, stun: false,
-        sni: null, alpn: null, dnsBig: 0, krbRep: null, rbuf: null, smb: null, rpc: null, rpcCtx: null, krb: null, answered: null, kbuf: null, tls: null, ja4: null, tlsv: null, cert: null, http: null, dns: null, icmp: null, l2: frameEth, mcast: false, hello: null, early: null, quic: null, binUp: -1, binDown: -1, isn: -1, sisn: -1, server: null, opens: null, beats: null, up: 0, down: 0, login: null, user: false, start: proto !== 6 && !(proto === 17 && (sport === 443 || dport === 443)),
+        sni: null, alpn: null, dnsBig: 0, dcom: null, dsa: null, dpapiKey: false, krbRep: null, rbuf: null, smb: null, rpc: null, rpcCtx: null, krb: null, answered: null, kbuf: null, tls: null, ja4: null, tlsv: null, cert: null, http: null, dns: null, icmp: null, l2: frameEth, mcast: false, hello: null, early: null, quic: null, binUp: -1, binDown: -1, isn: -1, sisn: -1, server: null, opens: null, beats: null, up: 0, down: 0, login: null, user: false, start: proto !== 6 && !(proto === 17 && (sport === 443 || dport === 443)),
       };
       idx = flows.length;
       flows.push(f);
@@ -598,6 +626,12 @@
     function account(proto, src, sport, dst, dport, ts, origLen, tcpFlags, pay, payEnd, icmpType, seq) {
       const idx = getFlow(proto, src, sport, dst, dport, ts, tcpFlags);
       const f = flows[idx];
+      // A capture that starts mid-connection gives no SYN to tell who's the client. If the side taken for the server
+      // turns out to send RPC requests or binds, it was the client: turn the session around.
+      if (proto === 6 && !f.syn && !f.synack && f.pc + f.ps <= 3 && f.s === src && f.sp === sport && !isServicePort(f.sp) &&
+          payEnd - pay >= 24 && b[pay] === 5 && b[pay + 1] === 0 && (b[pay + 2] === 0 || b[pay + 2] === 11 || b[pay + 2] === 14)) {
+        [f.c, f.s, f.cp, f.sp, f.pc, f.ps, f.bc, f.bs] = [f.s, f.c, f.sp, f.cp, f.ps, f.pc, f.bs, f.bc];
+      }
       const c2s = f.c === src && f.cp === sport;
       if (ts < f.first) f.first = ts;
       if (ts > f.last) f.last = ts;
@@ -673,6 +707,11 @@
         } else if (proto === 6 && c2s && f.sp !== 445 && (f.rpcCtx || (f.peek < 40 && b[pay] === 5 && b[pay + 1] === 0))) {
           f.peek++;
           peekRPC(f, b, pay, payEnd);
+        } else if (proto === 6 && c2s && (f.sp === 389 || f.sp === 3268) && f.peek < 400) {
+          // LDAP, readable unless sealed: adding a domain controller's objects (an nTDSDSA, a GC/ name) is DCShadow
+          f.peek++;
+          if (!f.dsa && find(b, pay, payEnd, NTDSDSA) >= 0) f.dsa = 'nTDSDSA';
+          else if (!f.dsa && find(b, pay, payEnd, SPN_ATTR) >= 0 && find(b, pay, payEnd, GC_SPN) >= 0) f.dsa = 'GC/';
         } else if (proto === 6 && c2s && f.sp === 445 && f.peek < 5000) {
           f.peek++;
           peekSMB(f, b, pay, payEnd);

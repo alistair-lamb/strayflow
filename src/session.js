@@ -71,8 +71,11 @@
     out.answered = orNull(f.answered, (v) => list(v, (a) => { a = obj(a); return { t: num(a.t), by: String(a.by), name: String(a.name), via: a.via === 'NetBIOS' ? 'NetBIOS' : 'LLMNR' }; }, 100));
     out.smb = orNull(f.smb, (v) => { v = obj(v); return { ntlm: str(v.ntlm), kerberos: !!v.kerberos, shares: list(v.shares, String, 20), pipes: list(v.pipes, String, 20), ghost: !!v.ghost }; });
     out.dnsBig = num(f.dnsBig);
+    out.dcom = ['MMC20.Application', 'ShellWindows', 'ShellBrowserWindow'].includes(f.dcom) ? f.dcom : null;
+    out.dsa = f.dsa === 'nTDSDSA' || f.dsa === 'GC/' ? f.dsa : null;
+    out.dpapiKey = !!f.dpapiKey;
     out.krbRep = orNull(f.krbRep, (v) => list(v, (k) => { k = obj(k); return { msg: k.msg === 'AS' ? 'AS' : 'TGS', etype: num(k.etype) }; }, 50));
-    out.rpc = orNull(f.rpc, (v) => { const o = {}; for (const [k, s] of Object.entries(obj(v))) if (RPC_NAMES.has(k)) o[k] = { calls: num(obj(s).calls), ops: map(obj(s).ops, num) }; return o; });
+    out.rpc = orNull(f.rpc, (v) => { const o = {}; for (const [k, s] of Object.entries(obj(v))) if (RPC_NAMES.has(k) || k === 'unbound') o[k] = { calls: num(obj(s).calls), ops: map(obj(s).ops, num), sealed: !!obj(s).sealed }; return o; });
     out.krb = orNull(f.krb, (v) => list(v, (k) => { k = obj(k); return { t: num(k.t), msg: k.msg === 'AS' ? 'AS' : 'TGS', cname: str(k.cname), sname: str(k.sname), etypes: list(k.etypes, num, 20) }; }, 50));
     out.cert = orNull(f.cert, (v) => { v = obj(v); return { subject: String(v.subject), issuer: String(v.issuer), self: !!v.self, from: orNull(v.from, num), to: orNull(v.to, num), names: list(v.names, String, 50), sha256: hexOnly(v.sha256), sha1: hexOnly(v.sha1) }; });
     return out;
