@@ -1995,6 +1995,7 @@
     $('#huntLang').innerHTML = Object.entries(StrayflowHunt.LANGS).map(([k, v]) => '<option value="' + k + '"' + (k === huntSet.lang ? ' selected' : '') + '>' + esc(v) + '</option>').join('');
     $('#huntBack').value = huntSet.lookback;
     $('#huntFields').value = Object.entries(huntSet.fields[huntSet.lang] || {}).map(([k, v]) => k + '=' + v).join('\n');
+    $('#huntOv [data-h=save]').hidden = IN_FRAME;   // a framed page can't download; Copy still works
     huntOv.classList.add('on');
     makeHunt();
   }
