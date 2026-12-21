@@ -48,7 +48,7 @@ These are real malware traffic captures published for training. They aren't incl
 | **Layer 2 too** | Non-IP frames are counted by type (ARP, LLDP, LLC…); hover the count for the breakdown. ARP is parsed, and an IP address claimed by more than one MAC is flagged as possible ARP spoofing. |
 | **Hide the noise** | One click hides broadcast and multicast traffic, detected from the destination MAC as well as the IP range. |
 | **Light or dark** | Light by default, dark one click away; the choice is remembered. |
-| **Fits the screen** | Each column shows as many nodes as fit and folds the long tail into an **Other (n)** node. Click it to expand. |
+| **Fits the screen** | A capture with more than one screen holds splits into pages instead of growing. Each page has a share of the destinations plus every source and service that talks to them, so both ends of every band are always in view, and page 1 has the highest scores. Turn pages with the arrows under the diagram or ← →. Click a source to page through only its traffic; click it again or press Esc to go back. |
 | **Inside the handshake** | JA4 fingerprints for TLS and QUIC, and server certificates up to TLS 1.2. Click a fingerprint to see everything that client software talked to. |
 | **Zeek logs and huge captures** | Open `conn.log` directly, or use the [command line](#big-captures-and-the-command-line) to turn gigabytes into a small file that opens in seconds. |
 | **Export and share** | The diagram as PNG or SVG, the view as JSON, or a link that carries your filter and settings but nothing from the capture. |
@@ -269,7 +269,7 @@ All remote hosts use the RFC 5737 documentation ranges (`192.0.2.0/24`, `198.51.
 pcap / pcapng ──► parser (Web Worker)                    ──► viewer (main thread)
 Zeek logs ──────► ┘
                    link layer: Ethernet, VLAN, Linux SLL/SLL2,     filter ► time window ► conversations
-                   loopback, raw IP                                ► top-N + Other per column
+                   loopback, raw IP                                ► one screen, or pages of destinations
                    IPv4 / IPv6 (+ extension headers)               ► d3-sankey layout ► animated SVG
                    TCP / UDP / ICMP sessions, client/server by
                    SYN direction or port heuristics
@@ -295,7 +295,7 @@ npm test           # all tests
 npm run demo       # regenerate the synthetic capture
 ```
 
-Source lives in `src/`: `parser.js` (pure JS, also runs under Node), `quic.js`, `ja4.js` and `cert.js` (QUIC's first packets, fingerprints, certificates), `zeek.js` and `session.js` (the other file formats), `open.js` (works out which is which), `triage.js` (tags and score), `intel.js` (threat lists), `exclude.js` (hiding listed sites) and `viewlink.js` (shared views), which also run under Node, `app.js` (the viewer) and `index.html` (layout and styles).
+Source lives in `src/`: `parser.js` (pure JS, also runs under Node), `quic.js`, `ja4.js` and `cert.js` (QUIC's first packets, fingerprints, certificates), `zeek.js` and `session.js` (the other file formats), `open.js` (works out which is which), `triage.js` (tags and score), `intel.js` (threat lists), `exclude.js` (hiding listed sites), `viewlink.js` (shared views) and `pager.js` (splitting a crowded diagram into pages), which also run under Node, `app.js` (the viewer) and `index.html` (layout and styles).
 
 ## Limits
 
