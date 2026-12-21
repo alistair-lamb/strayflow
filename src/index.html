@@ -129,7 +129,12 @@ main{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min
 #hgbar{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted);min-width:0}
 #hgbar .btn{height:30px}
 .hgt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.hgt b{color:var(--ink);font-family:var(--mono);font-size:13px;margin-right:6px}
+.hgt nav{display:inline}
+.hgt nav b{color:var(--ink);font-family:var(--mono);font-size:13px;margin-right:6px}
+.hgt .crumb{border:0;background:none;padding:2px 3px;border-radius:5px;font:13px var(--mono);color:var(--accent);cursor:pointer}
+.hgt .crumb:hover{background:var(--line)}
+.hgt .sep{margin:0 2px;color:var(--faint);white-space:pre}
+#hgprev[hidden]{display:none}
 #hgnote:not(:empty)::before{content:" · "}
 #hg{display:block;width:100%;height:100%;min-height:0;cursor:grab}
 #hg .hge{stroke-linecap:round;cursor:pointer}
@@ -142,17 +147,23 @@ main{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min
 #hg .hgl{font-size:10.5px;font-family:var(--mono);fill:var(--muted);text-anchor:middle;paint-order:stroke;stroke:var(--halo);stroke-width:3px;pointer-events:none}
 #hg .hgl.medium,#hg .hgl.high{fill:var(--warn);font-weight:600}
 #hg .hgn{cursor:pointer}
-#hg .hgn circle{fill:var(--panel);stroke:var(--faint);stroke-width:1.5}
-#hg .hgn.low circle{stroke:var(--muted)}
-#hg .hgn.medium circle{stroke:var(--warn);stroke-width:2.5}
-#hg .hgn.high circle{fill:var(--warn);stroke:var(--warn)}
-#hg .hgn.more circle{stroke-dasharray:3 2}
-#hg .hgn.open circle{stroke-width:3}
-#hg .hgn.center circle{fill:var(--accent);stroke:var(--accent)}
+#hg .hgn circle{stroke-width:1.5}
+#hg .hgn.none circle{fill:var(--c0);stroke:var(--panel)}
+#hg .hgn.low circle{fill:var(--faint);stroke:var(--panel)}
+#hg .hgn.medium circle{fill:var(--warn);fill-opacity:.55;stroke:var(--warn)}
+#hg .hgn.high circle{fill:var(--warn);stroke:var(--panel)}
+#hg .hgn.more circle{fill:var(--panel);stroke:var(--faint);stroke-dasharray:3 2}
+#hg .hgn.center circle{fill:var(--accent);stroke:var(--panel);stroke-width:2}
 #hg .hgn.on circle{stroke:var(--accent);stroke-width:3.5}
+#hg .hgn.center.on circle{stroke:var(--ink)}
 #hg .hgn text{font-size:11.5px;fill:var(--ink);paint-order:stroke;stroke:var(--halo);stroke-width:3px;stroke-linejoin:round;pointer-events:none}
-#hg .hgn.center text{font-weight:650}
-#hg .off{display:none}
+#hg .hgn.center text{font-size:12.5px;font-weight:650;stroke:none}
+#hg .hgn.center rect.bg{fill:var(--panel);stroke:var(--line)}
+/* a label the collision pass had no room for shows only while its node or edge is hovered */
+#hg .hide{opacity:0}
+#hg .hide.peek{opacity:1}
+/* outside the time window: a connection that leaves fades out over about two play steps */
+#hg .off{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .34s,visibility 0s .34s}
 #cols{position:sticky;top:0;z-index:2;height:30px;background:linear-gradient(var(--bg) 70%,transparent)}
 #cols div{position:absolute;top:8px;font-size:11.5px;font-weight:600;color:var(--muted);white-space:nowrap}
 #cols div span{font-weight:400;color:var(--faint)}
@@ -196,8 +207,9 @@ main{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min
   <section id="hgv" aria-label="Host graph" hidden>
     <div id="hgbar">
       <button class="btn" id="hgback" title="Back to the Sankey, as you left it (Esc)">← Sankey</button>
-      <div class="hgt"><b id="hgtitle"></b> <span id="hgcount"></span><span id="hgnote"></span></div>
-      <button class="btn" id="hgreset" title="Back to the first ring of connections">Reset</button>
+      <button class="btn" id="hgprev" title="Back to the host that was in the middle before (Backspace)" hidden>‹ Back</button>
+      <div class="hgt"><nav id="hgtitle" aria-label="Hosts put in the middle"></nav> <span id="hgcount"></span><span id="hgnote"></span></div>
+      <button class="btn" id="hgreset" title="Fit the graph to the window again, with the first 24 connections">Reset</button>
     </div>
     <svg id="hg" role="img" aria-label="Graph of one host and everything it talked to"></svg>
   </section>
