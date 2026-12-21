@@ -433,7 +433,7 @@
     $('#qbox').title = Q.errors.join('\n');
     const flows = D.flows;
     const mask = new Uint8Array(flows.length);
-    for (let i = 0; i < flows.length; i++) mask[i] = (S.hideGroup && flows[i].grp) || (S.hideList && flows[i].listed) || (S.focusSrc && flows[i].c !== S.focusSrc) ? 0 : (Q.empty || Q.flow(flows[i])) ? 1 : 0;
+    for (let i = 0; i < flows.length; i++) mask[i] = (S.hideGroup && flows[i].grp) || (S.hideList && flows[i].listed) || (S.focusSrc && !(opt && opt.allSources) && flows[i].c !== S.focusSrc) ? 0 : (Q.empty || Q.flow(flows[i])) ? 1 : 0;
 
     let W = null;
     if (win) {
@@ -1643,7 +1643,7 @@
     if (!D) return;
     stopPlay(); hgStop();
     if (!HG.on) {
-      HG.view = computeView({ allTime: true });
+      HG.view = computeView({ allTime: true, allSources: true });   // a source focus is for the Sankey's pages only
       HG.t0 = S.win ? S.win[0] : D.t0; HG.t1 = S.win ? S.win[1] : D.t1;
       HG.t = HG.t1;
       $('#hgtime').value = 1000;
