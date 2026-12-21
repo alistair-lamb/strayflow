@@ -1579,7 +1579,7 @@
     updateWinLabel();
     cancelAnimationFrame(brushRaf);
     const anim = S.playing ? 160 : e.type === 'end' ? 380 : 140;
-    brushRaf = requestAnimationFrame(() => render({ anim }));
+    brushRaf = requestAnimationFrame(() => (HG.on ? drawHostGraph() : render({ anim })));
   }
   function updateWinLabel() {
     const w = S.win;
@@ -1608,6 +1608,23 @@
     $('#play').setAttribute('aria-label', 'Pause');
     playLast = 0;
     const sweep = 16000;  // ms for one pass
+    if (HG.on) {   // the host graph: the window grows from its start, revealing connections in the order they began
+      let z = a + (S.win && S.win[1] < D.t1 - 1e-6 ? w : span * 0.005);
+      const grow = (now) => {
+        if (!S.playing) return;
+        if (!playLast) playLast = now;
+        if (now - playLast >= 120) {
+          z += (D.t1 - a) * ((now - playLast) / sweep);
+          playLast = now;
+          if (z >= D.t1) { stopPlay(); tl.brushG.call(tl.brush.move, a > D.t0 ? [tl.x(new Date(a * 1000)), tl.x(new Date(D.t1 * 1000))] : null); return; }   // all of it: the whole capture
+          moveBrush(a, z - a);
+        }
+        playRaf = requestAnimationFrame(grow);
+      };
+      moveBrush(a, z - a);
+      playRaf = requestAnimationFrame(grow);
+      return;
+    }
     const step = (now) => {
       if (!S.playing) return;
       if (!playLast) playLast = now;
@@ -1629,10 +1646,10 @@
 
   // ------------------------------------------------------------ host graph
   // One host in the middle and everything it talked to around it, worst first. Clicking a neighbour adds its own
-  // neighbours without moving what's already placed. Filters and hide lists apply; the time window becomes the
-  // range of the graph's own slider.
+  // neighbours without moving what's already placed. Filters and hide lists apply, and the timeline at the bottom
+  // drives it, as it does the Sankey.
   const HGX = StrayflowHostGraph;
-  const HG = { on: false, center: null, nodes: new Map(), edges: new Map(), view: null, t0: 0, t1: 0, t: 0, playing: false, raf: 0 };
+  const HG = { on: false, center: null, nodes: new Map(), edges: new Map(), view: null };
   const hgSvg = d3.select('#hg');
   const hgRoot = hgSvg.append('g'), hgEdges = hgRoot.append('g'), hgLabels = hgRoot.append('g'), hgNodes = hgRoot.append('g');
   const hgZoom = d3.zoom().scaleExtent([0.2, 4]).on('zoom', (e) => hgRoot.attr('transform', e.transform));
@@ -1641,13 +1658,8 @@
 
   function openHostGraph(ip) {
     if (!D) return;
-    stopPlay(); hgStop();
-    if (!HG.on) {
-      HG.view = computeView({ allTime: true, allSources: true });   // a source focus is for the Sankey's pages only
-      HG.t0 = S.win ? S.win[0] : D.t0; HG.t1 = S.win ? S.win[1] : D.t1;
-      HG.t = HG.t1;
-      $('#hgtime').value = 1000;
-    }
+    stopPlay();
+    if (!HG.on) HG.view = computeView({ allTime: true, allSources: true });   // a source focus is for the Sankey's pages only
     HG.on = true;
     $('#chart').hidden = true; $('#hgv').hidden = false;
     HG.center = ip; HG.nodes = new Map(); HG.edges = new Map(); HG.rings = 0;
@@ -1659,12 +1671,13 @@
     $('#hgnote').textContent = [S.query ? 'filtered: ' + S.query : '', S.hideList ? 'popular sites hidden' : '', S.hideGroup ? 'broadcast hidden' : ''].filter(Boolean).join(' · ');
     hgEdges.selectAll('*').remove(); hgLabels.selectAll('*').remove(); hgNodes.selectAll('*').remove();
     expandHost(ip, true);
+    drawTimeline(hgTimelineView());
     S.sel = { type: 'hnode', key: ip };
     refreshDetail();
     detail.classList.add('open');
   }
   function closeHostGraph(quiet) {
-    hgStop();
+    stopPlay();
     HG.on = false;
     $('#hgv').hidden = true; $('#chart').hidden = false;
     if (S.sel && (S.sel.type === 'hnode' || S.sel.type === 'hedge')) S.sel = null;
@@ -1735,7 +1748,15 @@
     for (const e of HG.edges.values()) if (!e.more && (e.source === n.id || e.target === n.id)) sc = Math.max(sc, e.score);
     return HGX.band(sc);
   }
-  function hgShown(e) { return e.more || e.convs.some((c) => c.first <= HG.t && c.last >= HG.t0); }
+  // the timeline's window, or the whole capture: a connection shows once it has started, until it has ended before the
+  // window opens. Play grows the window from its start, so connections appear in the order they began.
+  function hgShown(e) { const w = S.win || [D.t0, D.t1]; return e.more || e.convs.some((c) => c.first <= w[1] && c.last >= w[0]); }
+  // the timeline's histogram shows this host's own traffic while the graph is open
+  function hgTimelineView() {
+    const mask = new Uint8Array(D.flows.length), m = HG.view.mask;
+    D.flows.forEach((f, i) => { if (m[i] && (f.c === HG.center || f.s === HG.center)) mask[i] = 1; });
+    return { mask };
+  }
   function drawHostGraph(anim) {
     if (!HG.on) return;
     const t = hgSvg.transition('draw').duration(anim ? 420 : 0);
@@ -1788,7 +1809,6 @@
       .text((d) => d.more ? fmtInt(d.count) + ' more' : hgName(d.id));
     ns.transition(t).attr('transform', (d) => 'translate(' + d.x + ',' + d.y + ')');
     ns.call(hgDrag);
-    $('#hgclock').textContent = (HG.t >= HG.t1 ? 'all, to ' : 'started by ') + fmtClock(new Date(HG.t * 1000));
     const n = nodes.filter((x) => !x.more && x.id !== HG.center && live.has(x.id)).length;
     $('#hgcount').textContent = fmtInt(n) + (n === 1 ? ' host' : ' hosts');
   }
@@ -1838,32 +1858,8 @@
   }
   const hgScore = (c) => D.triage.get(c.key).score;
 
-  // the graph's own time slider: connections appear as they start
-  const hgTime = $('#hgtime');
-  hgTime.addEventListener('input', () => { hgStop(); HG.t = HG.t0 + (HG.t1 - HG.t0) * hgTime.value / 1000; drawHostGraph(); });
-  function hgPlay() {
-    if (!HG.on) return;
-    HG.playing = true; $('#hgplay').textContent = '❚❚';
-    if (+hgTime.value >= 1000) hgTime.value = 0;
-    let last = 0;
-    const step = (now) => {
-      if (!HG.playing) return;
-      if (!last) last = now;
-      if (now - last > 60) {
-        hgTime.value = Math.min(1000, +hgTime.value + (now - last) / 12);   // about 12 seconds for the whole range
-        last = now;
-        HG.t = HG.t0 + (HG.t1 - HG.t0) * hgTime.value / 1000;
-        drawHostGraph();
-        if (+hgTime.value >= 1000) { hgStop(); return; }
-      }
-      HG.raf = requestAnimationFrame(step);
-    };
-    HG.raf = requestAnimationFrame(step);
-  }
-  function hgStop() { HG.playing = false; cancelAnimationFrame(HG.raf); $('#hgplay').textContent = '▶'; }
-  $('#hgplay').addEventListener('click', () => (HG.playing ? hgStop() : hgPlay()));
   hgSvg.on('click', () => { if (S.sel && S.sel.key !== HG.center) { S.sel = { type: 'hnode', key: HG.center }; refreshDetail(); drawHostGraph(); } });
-  new ResizeObserver(() => { if (HG.on) { const b = $('#hg').getBoundingClientRect(); hgSvg.attr('width', b.width).attr('height', b.height); } }).observe($('#hgv'));
+  new ResizeObserver(() => { if (HG.on) { const b = $('#hg').getBoundingClientRect(); hgSvg.attr('width', b.width).attr('height', b.height); drawTimeline(hgTimelineView()); } }).observe($('#hgv'));
 
   // ------------------------------------------------------------ export
   function convJSON(c) {
@@ -2058,7 +2054,7 @@
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !HG.on && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
       if (VIEW && VIEW.pages && VIEW.pages.length > 1) { e.preventDefault(); turnPage(e.key === 'ArrowRight' ? 1 : -1); }
     }
-    if (e.key === ' ' && e.target === document.body) { e.preventDefault(); if (HG.on) { HG.playing ? hgStop() : hgPlay(); } else S.playing ? stopPlay() : startPlay(); }
+    if (e.key === ' ' && e.target === document.body) { e.preventDefault(); S.playing ? stopPlay() : startPlay(); }
   });
   chartEl.addEventListener('click', () => { if (S.sel) { S.sel = null; applyFocus(); refreshDetail(); } });
   // working the diagram takes the keyboard back from the filter box, so Esc and the arrow keys reach it
@@ -2066,7 +2062,7 @@
   detail.addEventListener('click', (e) => { if (window.innerWidth <= 860 && e.target === detail) detail.classList.toggle('open'); });
 
   let roT = 0;
-  const ro = new ResizeObserver(() => { clearTimeout(roT); roT = setTimeout(() => render({ anim: 0, timeline: true, keepDetail: true }), 60); });
+  const ro = new ResizeObserver(() => { clearTimeout(roT); roT = setTimeout(() => { if (!HG.on) render({ anim: 0, timeline: true, keepDetail: true }); }, 60); });
   ro.observe(chartEl);
 
   // ------------------------------------------------------------ theme (light by default, remembered)
