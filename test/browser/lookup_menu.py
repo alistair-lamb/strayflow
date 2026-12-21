@@ -55,7 +55,8 @@ with sync_playwright() as p:
     page.mouse.click(700, 500); time.sleep(0.2)
     check(not menu_open(page), 'a click elsewhere closes the menu')
 
-    # a left-click right after a right-click works as always
+    # a left-click right after a right-click works as always (from no filter: the first left-click put the host in it)
+    page.click('#qclear'); time.sleep(0.5)
     node(page, '192.168.1.23', 'contextmenu'); time.sleep(0.2)
     node(page, '203.0.113.66', 'click'); time.sleep(0.4)
     check(panel(page) == before and not menu_open(page), 'left-click after a right-click selects as before')
@@ -90,7 +91,7 @@ with sync_playwright() as p:
             page.keyboard.press('ArrowLeft'); time.sleep(0.6)
             check(page.inner_text('#pager b') == p1, 'and the arrow keys too')
         if page.evaluate("() => !!document.querySelector('#hgv')"):
-            page.fill('#q', 'src:192.168.1.23'); page.keyboard.press('Enter'); page.evaluate("() => document.activeElement.blur()"); time.sleep(1)
+            page.fill('#q', 'ip:192.168.1.23'); page.keyboard.press('Enter'); page.evaluate("() => document.activeElement.blur()"); time.sleep(1)
             node(page, '192.168.1.23', 'click'); time.sleep(0.4)
             page.click('#detail [data-act=graph]'); time.sleep(0.8)
             hg = lambda: page.evaluate("() => Array.from(document.querySelectorAll('#hg g.hgn')).find(n => n.__data__.id === '203.0.113.66').querySelector('circle').getBoundingClientRect().toJSON()")
