@@ -654,7 +654,9 @@
     return out;
   }
 
-  const api = { POINTS, KNOWN, HIGH, analyze, baseDomain, oldBrowser, scriptOf, label, isGroupIP, convKey, periodicity, rhythm, isPrivate, inDomains, parseDomains };
+  // the thresholds and lists the rules use, for hunt queries that look for the same thing elsewhere
+  const LIMITS = { NX_DOMAINS, TUNNEL_NAMES, TUNNEL_LABEL, TUNNEL_TXT, SWEEP_HOSTS, SCAN_PORTS, GUESSES, ECHOES, NTLM_HOSTS, SPRAY_USERS };
+  const api = { POINTS, KNOWN, HIGH, MEDIUM, LIMITS, ADMIN, LOGIN, TOOL_PORTS, SCRIPTS, pathOf, analyze, baseDomain, oldBrowser, scriptOf, label, isGroupIP, convKey, periodicity, rhythm, isPrivate, inDomains, parseDomains };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.StrayflowTriage = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);

@@ -1,0 +1,35 @@
+``` strayflow hunt: the destination, from every host
+    Seen: 192.168.1.23 -> 198.51.100.77 80/tcp (update-check.example), 21 sessions
+    Score 65 (high): script-ua +10, old-browser +15, http +10
+    Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
+    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+index=zeek sourcetype="bro:conn:json" id.resp_h="198.51.100.77" earliest=-30d latest=now
+| rename "id.orig_h" as src_ip, "id.resp_h" as dest_ip, "id.resp_p" as dest_port
+| stats count min(_time) as first_seen max(_time) as last_seen sum(orig_bytes) as bytes_out by src_ip dest_ip dest_port
+| convert ctime(first_seen) ctime(last_seen)
+| sort 0 - count
+
+``` and the names it was seen under, in DNS, TLS and HTTP (run on its own) ```
+(index=zeek sourcetype="bro:dns:json" (query="update-check.example")) OR (index=zeek sourcetype="bro:ssl:json" (server_name="update-check.example")) OR (index=zeek sourcetype="bro:http:json" (host="update-check.example")) earliest=-30d latest=now
+| eval name=coalesce('query', 'server_name', 'host')
+| stats count min(_time) as first_seen max(_time) as last_seen values(sourcetype) as seen_in by id.orig_h name
+| convert ctime(first_seen) ctime(last_seen)
+
+``` ---------------------------------------------------------------- ```
+
+``` strayflow hunt: the user agent, and the rule behind it
+    Seen: 192.168.1.23 -> 198.51.100.77 80/tcp (update-check.example), 21 sessions
+    Score 65 (high): script-ua +10, old-browser +15, http +10
+    Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
+    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+index=zeek sourcetype="bro:http:json" (user_agent="python-requests/2.31.0" OR user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/96.0.4664.110 Safari/537.36") earliest=-30d latest=now
+| stats count values(host) as hosts by id.orig_h user_agent
+
+``` the broader rule (run on its own) ```
+index=zeek sourcetype="bro:http:json" earliest=-30d latest=now
+| eval ua=coalesce('user_agent', "")
+| rex field=ua "(?<browser>Chrome|Firefox)/(?<version>\d+)\."
+| eval version=tonumber(version)
+| where match(ua, "^curl/|^Wget/|^python-requests/|^Python-urllib/|^python-httpx/|^aiohttp/|^PycURL/|WindowsPowerShell/|^PowerShell/|WinHttp\.WinHttpRequest|^Go-http-client/|^Java/|^libwww-perl/|^Ruby$|^Nim httpclient|^AutoIt$|HeadlessChrome/|^(axios|node-fetch|undici)\b") OR (browser="Chrome" AND version<=96)
+| stats count values(host) as hosts by id.orig_h ua
+| sort 0 - count

@@ -1,0 +1,14 @@
+// strayflow hunt: remote-admin sweeps
+// Seen: 192.168.50.12 -> 192.168.50.100 445/tcp, 1 session
+// Score 40 (medium): admin-sweep +40
+// Capture: rules.pcap, 2026-12-13 03:00:10 UTC to 2026-12-13 03:02:07 UTC
+// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+let admin_ports = dynamic([22, 23, 135, 139, 445, 3389, 5900, 5985, 5986]);
+let min_hosts = 8;
+let lookback = 30d;
+DeviceNetworkEvents
+| where Timestamp > ago(lookback)
+| where RemotePort in (admin_ports) and ipv4_is_private(RemoteIP)
+| summarize hosts = dcount(RemoteIP), ports = make_set(RemotePort) by DeviceName, LocalIP, bin(Timestamp, 1h)
+| where hosts >= min_hosts
+| order by hosts desc

@@ -1,0 +1,3 @@
+# The built page is generated from src/ by npm run build. Don't diff it, and on a merge keep this branch's copy and
+# rebuild afterwards (needs: git config merge.ours.driver true), so it never conflicts.
+dist/strayflow.html -diff merge=ours linguist-generated=true

@@ -1,0 +1,36 @@
+``` strayflow hunt: the same check-in rhythm to this destination
+    Seen: 192.168.50.10 -> 192.168.50.1 53/udp, 40 sessions, about every 3 s
+    Score 55 (medium): periodic +20, dns-tunnel +35
+    Capture: rules.pcap, 2026-12-13 03:00:10 UTC to 2026-12-13 03:02:07 UTC
+    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+| tstats summariesonly=false count from datamodel=Network_Traffic.All_Traffic
+    where All_Traffic.dest_ip="192.168.50.1" earliest=-30d latest=now
+    by _time span=1s All_Traffic.src_ip All_Traffic.dest_ip All_Traffic.dest_port
+| eval interval=3, tolerance=0.1, min_connections=5
+| rename "All_Traffic.src_ip" as src_ip, "All_Traffic.dest_ip" as dest_ip, "All_Traffic.dest_port" as dest_port
+| sort 0 src_ip dest_ip _time
+| streamstats current=f last(_time) as previous by src_ip dest_ip
+| eval gap=_time-previous
+| where isnotnull(gap)
+| stats count as gaps median(gap) as median_gap stdev(gap) as stdev_gap values(interval) as interval values(tolerance) as tolerance values(min_connections) as min_connections by src_ip dest_ip dest_port
+| eval connections=gaps+1, jitter=round(stdev_gap/median_gap,3)
+| where connections>=min_connections AND median_gap>=interval*(1-tolerance) AND median_gap<=interval*(1+tolerance)
+| sort 0 jitter
+
+``` ---------------------------------------------------------------- ```
+
+``` strayflow hunt: DNS tunnelling
+    Seen: 192.168.50.10 -> 192.168.50.1 53/udp, 40 sessions, about every 3 s
+    Score 55 (medium): periodic +20, dns-tunnel +35
+    Capture: rules.pcap, 2026-12-13 03:00:10 UTC to 2026-12-13 03:02:07 UTC
+    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+``` strayflow saw it under exfil-test.net ```
+| tstats summariesonly=false count from datamodel=Network_Resolution.DNS
+    where earliest=-30d latest=now
+    by _time span=1h DNS.src DNS.query DNS.record_type
+| rename "DNS.src" as src, "DNS.query" as query, "DNS.record_type" as qtype
+| rex field=query "(?<domain>[^.]+\.[^.]+)\.?$"
+| eval sub_len=len(query)-len(domain)-1, carrier=if(qtype="TXT" OR qtype="NULL" OR qtype="CNAME" OR qtype="MX",1,0)
+| stats dc(query) as names median(sub_len) as median_len sum(count) as lookups sum(carrier) as carriers by src domain
+| where (names>=20 AND median_len>=24) OR (names>=10 AND carriers/lookups>=0.5)
+| sort 0 - names

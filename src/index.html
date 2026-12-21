@@ -5,6 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>strayflow</title>
+<meta name="version" content="<!--VERSION-->">
 <meta name="description" content="Offline packet-capture visualizer. Drop in a pcap or Zeek logs and see every connection as an animated Sankey diagram, with beacon detection and triage scoring. Nothing leaves your browser.">
 <style>
 :root{color-scheme:light dark;
@@ -19,7 +20,8 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans);overflow:hidden;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans);overflow:hidden;display:grid;grid-template-rows:auto auto auto minmax(0,1fr) auto}
+body>header{grid-row:1}body>.sub{grid-row:2}body>#linkbar{grid-row:3}body>main{grid-row:4}body>footer{grid-row:5}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -33,12 +35,18 @@ button{cursor:pointer}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
 .brand{color:inherit;text-decoration:none;display:flex;align-items:center;gap:8px;font-weight:700;font-size:18px;letter-spacing:-.01em;white-space:nowrap}
 .brand svg{width:26px;height:26px}
-.q{position:relative;flex:1 1 220px;display:flex;align-items:center;background:var(--raise);border:1px solid var(--line);border-radius:8px;height:38px}
+.q{position:relative;flex:1 1 360px;display:flex;align-items:center;background:var(--raise);border:1px solid var(--line);border-radius:8px;height:38px}
 .q:focus-within{border-color:var(--accent)}
 .q.bad{border-color:var(--warn)}
 .q input{flex:1;border:0;background:none;height:100%;padding:0 10px;font:13.5px var(--mono);outline:none}
 .q button{border:0;background:none;width:32px;height:32px;border-radius:6px;color:var(--muted)}
 .q button:hover{background:var(--line);color:var(--ink)}
+.q button:disabled{opacity:.3;cursor:default;background:none}
+.q #qlink svg{vertical-align:middle}
+@media (max-width:600px){.q #qback,.q #qlink{display:none}.q button{width:28px}header{gap:8px 10px;padding:8px 10px}}
+#linkbar{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;padding:8px 16px;background:color-mix(in srgb,var(--accent) 10%,var(--panel));border-bottom:1px solid var(--accent);font-size:13px}
+#linkbar[hidden]{display:none}
+#linkbar .btn{height:28px}
 .ac{position:absolute;top:42px;left:0;right:0;z-index:30;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.28);padding:4px;display:none;max-height:320px;overflow:auto}
 .ac.on{display:block}
 .ac div{display:flex;justify-content:space-between;gap:12px;padding:6px 8px;border-radius:5px;cursor:pointer;font:12.5px var(--mono)}
@@ -67,6 +75,13 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px
 .pop.on{display:block}
 .pop button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 10px;border-radius:5px;font-size:13px}
 .pop button:hover{background:var(--raise)}
+#lookupMenu{position:fixed;width:auto;min-width:220px;max-width:340px;z-index:50}
+#lookupMenu .lh{font-size:11.5px;color:var(--muted);padding:6px 10px 2px}
+#lookupMenu .lv{font-size:12px;padding:6px 10px 2px;color:var(--ink);overflow-wrap:anywhere;white-space:normal}
+#lookupMenu .lv+.lv{padding-top:2px}
+#lookupMenu a{display:block;padding:6px 10px 6px 18px;border-radius:5px;font-size:13px;color:var(--accent);text-decoration:none}
+#lookupMenu a:hover{background:var(--raise)}
+#lookupMenu button{padding:6px 10px 6px 18px;color:var(--muted)}
 .sub{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;padding:6px 16px;font-size:12.5px;color:var(--muted);border-bottom:1px solid var(--line);background:var(--panel)}
 .sub b{color:var(--ink);font-weight:600}
 .sub .err{color:var(--warn)}
@@ -78,7 +93,9 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px
   </a>
   <div class="q" id="qbox">
     <input id="q" type="text" spellcheck="false" autocomplete="off" aria-label="Traffic filter" placeholder="Filter: src:192.168.1.42  dport:443  host:*github*  !proto:udp  bytes>1M">
-    <button id="qclear" title="Clear filter" aria-label="Clear filter">✕</button>
+    <button id="qback" title="Back: undo the last change (the same as the browser's Back)" aria-label="Undo the last change" disabled>↶</button>
+    <button id="qlink" title="Copy a link to this view (the filter, time, page and settings; nothing from the capture)" aria-label="Copy a link to this view"><svg viewBox="0 0 24 24" aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/></svg></button>
+    <button id="qclear" title="Clear the whole filter" aria-label="Clear the whole filter">✕</button>
     <button id="qhelp" title="Filter syntax" aria-label="Filter syntax">?</button>
     <div class="ac" id="ac" role="listbox"></div>
   </div>
@@ -110,10 +127,52 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px
   </div>
 </header>
 <div class="sub" id="sub"><span>Reading…</span></div>
+<div id="linkbar" role="status" hidden></div>
 
 <style>
 main{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min-height:0}
-#chart{position:relative;min-height:0;overflow:auto}
+#chart{position:relative;min-height:0;overflow:auto;grid-column:1;grid-row:1}
+#chart[hidden]{display:none}
+#hgv{grid-column:1;grid-row:1;display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0;min-width:0}
+#hgv[hidden]{display:none}
+#hgbar{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted);min-width:0}
+#hgbar .btn{height:30px}
+.hgt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hgt nav{display:inline}
+.hgt nav b{color:var(--ink);font-family:var(--mono);font-size:13px;margin-right:6px}
+.hgt .crumb{border:0;background:none;padding:2px 3px;border-radius:5px;font:13px var(--mono);color:var(--accent);cursor:pointer}
+.hgt .crumb:hover{background:var(--line)}
+.hgt .sep{margin:0 2px;color:var(--faint);white-space:pre}
+#hgprev[hidden]{display:none}
+#hgnote:not(:empty)::before{content:" · "}
+#hg{display:block;width:100%;height:100%;min-height:0;cursor:grab}
+#hg .hge{stroke-linecap:round;cursor:pointer}
+#hg .hge.none{stroke:var(--c0);stroke-opacity:.6}
+#hg .hge.low{stroke:var(--faint);stroke-opacity:.8}
+#hg .hge.medium{stroke:var(--warn);stroke-opacity:.6}
+#hg .hge.high{stroke:var(--warn);stroke-opacity:1}
+#hg .hge.more{stroke:var(--faint);stroke-dasharray:3 3}
+#hg .hge.on{stroke:var(--accent);stroke-opacity:1}
+#hg .hgl{font-size:10.5px;font-family:var(--mono);fill:var(--muted);text-anchor:middle;paint-order:stroke;stroke:var(--halo);stroke-width:3px;pointer-events:none}
+#hg .hgl.medium,#hg .hgl.high{fill:var(--warn);font-weight:600}
+#hg .hgn{cursor:pointer}
+#hg .hgn circle{stroke-width:1.5}
+#hg .hgn.none circle{fill:var(--c0);stroke:var(--panel)}
+#hg .hgn.low circle{fill:var(--faint);stroke:var(--panel)}
+#hg .hgn.medium circle{fill:var(--warn);fill-opacity:.55;stroke:var(--warn)}
+#hg .hgn.high circle{fill:var(--warn);stroke:var(--panel)}
+#hg .hgn.more circle{fill:var(--panel);stroke:var(--faint);stroke-dasharray:3 2}
+#hg .hgn.center circle{fill:var(--accent);stroke:var(--panel);stroke-width:2}
+#hg .hgn.on circle{stroke:var(--accent);stroke-width:3.5}
+#hg .hgn.center.on circle{stroke:var(--ink)}
+#hg .hgn text{font-size:11.5px;fill:var(--ink);paint-order:stroke;stroke:var(--halo);stroke-width:3px;stroke-linejoin:round;pointer-events:none}
+#hg .hgn.center text{font-size:12.5px;font-weight:650;stroke:none}
+#hg .hgn.center rect.bg{fill:var(--panel);stroke:var(--line)}
+/* a label the collision pass had no room for shows only while its node or edge is hovered */
+#hg .hide{opacity:0}
+#hg .hide.peek{opacity:1}
+/* outside the time window: a connection that leaves fades out over about two play steps */
+#hg .off{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .34s,visibility 0s .34s}
 #cols{position:sticky;top:0;z-index:2;height:30px;background:linear-gradient(var(--bg) 70%,transparent)}
 #cols div{position:absolute;top:8px;font-size:11.5px;font-weight:600;color:var(--muted);white-space:nowrap}
 #cols div span{font-weight:400;color:var(--faint)}
@@ -121,7 +180,8 @@ main{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min
 #sk text{font-size:11.5px;fill:var(--ink);paint-order:stroke;stroke:var(--halo);stroke-width:3px;stroke-linejoin:round;pointer-events:none}
 #sk text .ip{fill:var(--muted);font-family:var(--mono);font-size:10.5px}
 #sk text.mono{font-family:var(--mono);font-size:11px}
-#sk .lnk{fill:none;stroke-opacity:.45;transition:stroke-opacity .18s}
+#sk .lnk{fill:none;stroke-opacity:.45;transition:stroke-opacity .18s;cursor:pointer}
+#sk .hit{fill:none;stroke:transparent;pointer-events:stroke;cursor:pointer}
 #sk .nd rect{shape-rendering:crispEdges;transition:opacity .18s}
 #sk .nd{cursor:pointer}
 #sk .nd.other rect{fill:var(--c0)}
@@ -135,6 +195,15 @@ main{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min
 #sk.focus .nd.hot .lbl{opacity:1!important}
 #sk .nd .lbl.hide{opacity:0}
 #sk.focus .nd.hot .lbl.hide{opacity:1}
+#sk g.nd.picked rect{stroke:var(--accent);stroke-width:2.5px;paint-order:stroke}
+#pager{display:flex;align-items:center;justify-content:center;gap:10px;height:38px;font-size:12.5px;color:var(--muted)}
+#pager[hidden]{display:none}
+#pager b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+#pager span{font-variant-numeric:tabular-nums}
+#pager #pprev,#pager #pnext{width:30px;height:28px;border-radius:7px;border:1px solid var(--line);background:var(--raise);font-size:17px;line-height:1;color:var(--ink)}
+#pager #pprev:hover:not(:disabled),#pager #pnext:hover:not(:disabled){border-color:var(--accent)}
+#pager button:disabled{opacity:.35;cursor:default}
+#pager .chip{margin-right:8px}
 #empty{position:absolute;inset:30px 0 0;display:none;place-items:center;text-align:center;color:var(--muted);padding:24px}
 #empty.on{display:grid}
 #empty b{display:block;color:var(--ink);font-size:16px;margin-bottom:4px}
@@ -145,9 +214,19 @@ main{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min
 #tip .r b{color:var(--ink);font-weight:600}
 </style>
 <main>
+  <section id="hgv" aria-label="Host graph" hidden>
+    <div id="hgbar">
+      <button class="btn" id="hgback" title="Back to the Sankey, as you left it (Esc)">← Sankey</button>
+      <button class="btn" id="hgprev" title="Back to the host that was in the middle before (Backspace)" hidden>‹ Back</button>
+      <div class="hgt"><nav id="hgtitle" aria-label="Hosts put in the middle"></nav> <span id="hgcount"></span><span id="hgnote"></span></div>
+      <button class="btn" id="hgreset" title="Fit the graph to the window again, with the first 24 connections">Reset</button>
+    </div>
+    <svg id="hg" role="img" aria-label="Graph of one host and everything it talked to"></svg>
+  </section>
   <section id="chart" aria-label="Traffic Sankey diagram">
     <div id="cols"></div>
     <svg id="sk" role="img" aria-label="Sankey diagram of source hosts to services to destinations"></svg>
+    <nav id="pager" aria-label="Diagram pages" hidden></nav>
     <div id="empty"><div><b>No conversations match</b>Loosen the filter or widen the time window.</div></div>
   </section>
 
@@ -185,6 +264,11 @@ main{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min
 #detail .score dt{font-variant-numeric:tabular-nums;font-weight:600;text-align:right}
 #detail .score dd{margin:0}
 #detail .score dd span{display:block;font-size:11.5px;color:var(--muted)}
+#detail .lk{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;margin:4px 0}
+#detail .lk .mono{font-size:12px;flex:1 1 100%;overflow-wrap:anywhere}
+#detail .lk span:last-child{display:flex;flex-wrap:wrap;gap:4px 12px}
+#detail .lk a{font-size:12.5px}
+#detail .lk button{border:0;background:none;padding:0;font-size:12.5px;color:var(--muted);text-decoration:underline dotted}
 #detail .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
 #detail .acts button{height:32px;padding:0 10px;border-radius:7px;border:1px solid var(--line);background:var(--raise);font-size:12.5px}
 #detail .acts button:hover{border-color:var(--faint)}
@@ -216,12 +300,16 @@ main{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min
 
 <style>
 footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch;border-top:1px solid var(--line);background:var(--panel);height:118px}
-#tlside{display:flex;flex-direction:column;justify-content:center;gap:6px;padding:0 6px 0 14px;width:150px}
+#tlside{display:grid;grid-template-columns:auto 1fr;grid-template-areas:'play tz' 'lbl lbl';align-content:center;align-items:center;gap:6px 8px;padding:0 6px 0 14px;width:150px;min-height:0}
+#play{grid-area:play}#winlbl{grid-area:lbl}#tz{grid-area:tz;justify-self:start}
 #play{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--raise);font-size:15px;display:grid;place-items:center}
 #play:hover{border-color:var(--accent)}
 #winlbl{font-size:11.5px;color:var(--muted);line-height:1.35}
 #winlbl b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+#tz{height:22px;padding:0 8px;border-radius:6px;border:1px solid var(--line);background:var(--raise);color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.02em}
+#tz:hover{border-color:var(--accent);color:var(--ink)}
 #tl{display:block;width:100%;height:100%}
+@media (max-width:600px){footer{height:104px}#tlside{width:104px;gap:4px;padding:0 4px 0 10px}#play{width:36px;height:36px}#winlbl{font-size:10.5px}#tz{height:20px}}
 #tl .up{fill:var(--c2);fill-opacity:.75}
 #tl .dn{fill:var(--c1);fill-opacity:.75}
 #tl .mid{stroke:var(--line)}
@@ -235,6 +323,7 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
   <div id="tlside">
     <button id="play" title="Replay the capture through a sliding window" aria-label="Play">▶</button>
     <div id="winlbl">Whole capture</div>
+    <button id="tz" aria-pressed="false" title="Times are in UTC. Click for this computer's clock.">UTC</button>
   </div>
   <svg id="tl" aria-label="Traffic over time. Drag to select a time window."></svg>
 </footer>
@@ -248,11 +337,40 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
 .ov.drop .box{border:2px dashed var(--accent)}
 .bar{height:6px;border-radius:3px;background:var(--raise);overflow:hidden;margin-top:16px}
 .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .15s}
+.ov .box.hunt{width:min(980px,94vw);max-height:90vh;display:flex;flex-direction:column;gap:10px;text-align:left;padding:20px 22px}
+.hunt .hrow{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
+.hunt .hrow .sp{flex:1}
+.hunt select,.hunt input,.hunt textarea{font:12.5px var(--mono);background:var(--raise);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:5px 7px}
+.hunt input.bad{border-color:var(--warn)}
+.hunt textarea{width:100%;box-sizing:border-box;margin-top:6px}
+.hunt details{font-size:12.5px;color:var(--muted)}
+.hunt #huntRoles{margin:4px 0 0;font-size:11.5px}
+.hunt #huntRoles.err{color:var(--warn)}
+.hunt pre{flex:1;min-height:160px;overflow:auto;margin:0;padding:12px 14px;background:var(--raise);border:1px solid var(--line);border-radius:8px;font:12px/1.5 var(--mono);white-space:pre;user-select:text}
+.hunt .hnote{margin:0;font-size:11.5px;color:var(--faint)}
 #toast{position:fixed;left:50%;bottom:134px;transform:translateX(-50%);z-index:70;background:var(--ink);color:var(--bg);padding:9px 14px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 #toast.on{opacity:1}
 </style>
 <div class="ov drop" id="dropOv"><div class="box"><b>Drop to weave</b><p>A capture, Zeek logs, or a .txt list of sites to hide. It all stays in your browser.</p></div></div>
+<div class="ov" id="huntOv" role="dialog" aria-modal="true" aria-labelledby="huntT">
+  <div class="box hunt">
+    <b id="huntT">Hunt queries</b>
+    <div class="hrow">
+      <label>Language <select id="huntLang"></select></label>
+      <label>Look back <input id="huntBack" size="5" spellcheck="false" title="How far back the queries search: 30d, 12h, 2w"></label>
+      <span class="sp"></span>
+      <button class="btn" data-h="copy">Copy</button><button class="btn" data-h="save">Download</button><button class="btn" data-h="close">Close</button>
+    </div>
+    <details><summary>Your field names</summary>
+      <textarea id="huntFields" rows="3" spellcheck="false" placeholder="role=your_field, one per line, e.g. src_ip=LocalIP"></textarea>
+      <p id="huntRoles"></p>
+    </details>
+    <pre id="huntOut"></pre>
+    <p class="hnote">Written to each product's documented syntax and checked for it, but not run against a live Splunk, Sentinel or LogScale. Field names vary between environments.</p>
+  </div>
+</div>
 <div class="ov" id="busyOv"><div class="box"><b id="busyT">Parsing capture</b><p id="busyP">Starting…</p><div class="bar"><i id="busyBar"></i></div></div></div>
+<div class="pop" id="lookupMenu" role="menu"></div>
 <div class="pop" id="listPop">
   <button data-l="file">Choose a file…<span>Sites to hide: one domain, IP address or range per line. Or threat intel to look for, such as a ThreatFox export. It stays in this browser.</span></button>
   <button data-l="web">Update the built-in lists<span>Downloads the newest ones from strayflow's GitHub. Your capture isn't sent anywhere.</span><span id="listAge"></span></button>
@@ -278,6 +396,12 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
 <!--TRIAGE-->
 <!--EXCLUDE-->
 <!--VIEWLINK-->
+<!--PAGER-->
+<!--HOSTGRAPH-->
+<!--HUNT-->
+<!--LOOKUP-->
+<!--FILTEREDIT-->
+<!--QUERY-->
 </script>
 <script id="list-dyndns" type="text/plain">
 <!--DYNDNS-->
