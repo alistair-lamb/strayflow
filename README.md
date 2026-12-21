@@ -41,7 +41,7 @@ These are real malware traffic captures published for training. They aren't incl
 | **Trace and drill down** | Hover any band or node to light up its full path. Click it for the details: bytes and packets in each direction, every session with its timing and TCP state, DNS names, TLS SNI and ALPN, HTTP requests and user agents, and the source MAC for local hosts. |
 | **Names, not just IPs** | Destinations are labeled from DNS answers seen in the capture, falling back to TLS or QUIC SNI and HTTP `Host`. So names show up even when the browser encrypts its DNS. |
 | **Timeline replay** | A mirrored sent/received histogram sits under the chart. Drag across it to pick a time window and the Sankey re-flows to show only that slice; the window goes into the filter bar as `time:03:04:01Z-03:09:01Z`. Times are in UTC by default; the button under ▶ switches to this computer's clock. Press ▶ to replay the whole capture through a sliding window. |
-| **Query bar** | `src:192.168.1.0/24 dport:443 host:*github* !proto:udp bytes>1M`, with autocomplete from the capture's own values. It holds the whole filter: clicking a node writes into it, and ↶ (or Alt+←) undoes the last change. [Clicks](#clicks-and-the-filter-bar). |
+| **Query bar** | `src:192.168.1.0/24 dport:443 host:*github* !proto:udp bytes>1M`, with autocomplete from the capture's own values. It holds the whole filter: clicking a node writes into it, and ↶ (or the browser's Back) undoes the last change. [Clicks](#clicks-and-the-filter-bar). |
 | **Built-in triage** | Conversations get tags for beaconing, missing DNS lookups, odd TLS and more. Each tag adds points, and "Worth a look" puts whatever stacks up the most at the top. [How the score works](#how-the-score-works). |
 | **Threat intel** | Checks certificates, addresses and names against a built-in list of known-bad ones, offline. Drop in a ThreatFox export to add your own. [Details](#threat-intel). |
 | **Hide what you know** | One click hides traffic to 10,000 popular sites. Add your own text file of domains, IP addresses and ranges to hide those too. Anything that scores high stays visible. |
@@ -84,7 +84,7 @@ A bare word searches addresses, names, SNI, and HTTP hosts and paths. Press `/` 
 - Opened anywhere else, it says "Load the capture this link was made from" and applies when that capture is loaded.
 - Loading a different capture shows a warning and asks before applying the view.
 
-The address bar follows the view as you change it, so the browser's Back and Forward step through your views and a bookmark keeps one. Links from before 0.8.0 still open.
+The address bar follows the view as you change it, so the browser's Back and Forward step through your views and a bookmark keeps one. A drag or a play of the timeline is one step, written when it ends. Opening another capture is a step too: Back to a view from the capture before asks first, since that capture is no longer open, and the page asks before you leave it with a capture of your own open. A link written by hand, with no fingerprint, applies to the demo and to the first capture you open.
 
 ### Time zones
 
@@ -97,10 +97,10 @@ The filter bar is the only place the filter lives, and clicks edit it, so what y
 - Click a source, service or destination to filter to it. It sets `src:`, `svc:` or `dst:` and replaces only that part: with `dport:443` typed, clicking a source gives `dport:443 src:192.168.1.195`. Its panel opens too.
 - Hold Shift and click several to have any of them (`src:a,b`). They apply when you let go of Shift.
 - Click the same node again, or press Esc, to take out what the click added.
-- ↶ by the filter bar, or Alt+←, undoes the last change, whether you clicked or typed it. ✕ clears everything.
+- ↶ by the filter bar undoes the last change, whether you clicked or typed it. It's the browser's Back, so Alt+← (⌘[ on a Mac) does the same and Forward redoes it; ↶ stops at the capture you opened. ✕ clears everything.
 - In a node's panel, **Hide this** adds `!dst:…` (or the matching field) and **Clear filter** takes out only that node's part.
 - Clicking anywhere on a band selects it and opens its details; it doesn't change the filter. Thin bands are easy to hit too. Click empty space, or press Esc, to let go.
-- Dragging on the timeline writes the window into the bar as a `time:` term; editing or deleting the term moves the timeline, and double-clicking the timeline takes it out. A whole drag is one step for ↶.
+- Dragging on the timeline writes the window into the bar as a `time:` term; editing or deleting the term moves the timeline, and double-clicking the timeline takes it out. A whole drag is one step for ↶. A window outside the capture, or a second `time:` term, turns the bar red and says why. On a narrow screen ↶ and 🔗 leave the bar to give it room: use the browser's Back, and Export → Copy link.
 
 Everything follows the filter: the diagram and its pages, the panel (after every change, a click, a typed edit, Back, Esc or a new time window), and the exports. An ARP warning has an address but no ports or services, so only `ip:`, `src:`, `dst:` and plain words apply to it; the panel says when the filter leaves one out.
 
@@ -372,7 +372,7 @@ npm test           # all tests
 npm run demo       # regenerate the synthetic capture
 ```
 
-Source lives in `src/`: `parser.js` (pure JS, also runs under Node), `quic.js`, `ja4.js` and `cert.js` (QUIC's first packets, fingerprints, certificates), `zeek.js` and `session.js` (the other file formats), `open.js` (works out which is which), `triage.js` (tags and score), `intel.js` (threat lists), `exclude.js` (hiding listed sites), `viewlink.js` (shared views), `pager.js` (splitting a crowded diagram into pages), `carve.js` (picking and writing packets for `strayflow carve`), `hostgraph.js` (the host graph's data and layout), `hunt.js` (SIEM hunt queries) and `lookup.js` (look-up links), which also run under Node, `app.js` (the viewer) and `index.html` (layout and styles).
+Source lives in `src/`: `parser.js` (pure JS, also runs under Node), `quic.js`, `ja4.js` and `cert.js` (QUIC's first packets, fingerprints, certificates), `zeek.js` and `session.js` (the other file formats), `open.js` (works out which is which), `triage.js` (tags and score), `intel.js` (threat lists), `exclude.js` (hiding listed sites), `viewlink.js` (shared views), `pager.js` (splitting a crowded diagram into pages), `carve.js` (picking and writing packets for `strayflow carve`), `hostgraph.js` (the host graph's data and layout), `hunt.js` (SIEM hunt queries) and `lookup.js` (look-up links), `query.js` (the filter language) and `filteredit.js` (editing the filter), which also run under Node, `app.js` (the viewer) and `index.html` (layout and styles).
 
 ## Limits
 

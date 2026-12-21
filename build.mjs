@@ -41,6 +41,7 @@ html = html
   .replace('<!--HUNT-->', () => safe(r('./src/hunt.js')))
   .replace('<!--LOOKUP-->', () => safe(r('./src/lookup.js')))
   .replace('<!--FILTEREDIT-->', () => safe(r('./src/filteredit.js')))
+  .replace('<!--QUERY-->', () => safe(r('./src/query.js')))
   .replace('<!--SITES-->', () => gzipSync(r('./lists/top-sites.txt'), { level: 9 }).toString('base64'))
   .replace('<!--THREATS-->', () => gzipSync(r('./lists/intel.json'), { level: 9 }).toString('base64'))
   .replace('<!--NETWORKS-->', () => r('./lists/owner-networks.txt').trim())

@@ -20,7 +20,8 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans);overflow:hidden;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans);overflow:hidden;display:grid;grid-template-rows:auto auto auto minmax(0,1fr) auto}
+body>header{grid-row:1}body>.sub{grid-row:2}body>#linkbar{grid-row:3}body>main{grid-row:4}body>footer{grid-row:5}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -42,7 +43,8 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px
 .q button:hover{background:var(--line);color:var(--ink)}
 .q button:disabled{opacity:.3;cursor:default;background:none}
 .q #qlink svg{vertical-align:middle}
-#linkbar{position:fixed;z-index:65;left:50%;top:118px;transform:translateX(-50%);max-width:min(760px,94vw);display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;background:var(--panel);border:1px solid var(--accent);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.25);font-size:13px}
+@media (max-width:600px){.q #qback,.q #qlink{display:none}.q button{width:28px}header{gap:8px 10px;padding:8px 10px}}
+#linkbar{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;padding:8px 16px;background:color-mix(in srgb,var(--accent) 10%,var(--panel));border-bottom:1px solid var(--accent);font-size:13px}
 #linkbar[hidden]{display:none}
 #linkbar .btn{height:28px}
 .ac{position:absolute;top:42px;left:0;right:0;z-index:30;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.28);padding:4px;display:none;max-height:320px;overflow:auto}
@@ -91,7 +93,7 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px
   </a>
   <div class="q" id="qbox">
     <input id="q" type="text" spellcheck="false" autocomplete="off" aria-label="Traffic filter" placeholder="Filter: src:192.168.1.42  dport:443  host:*github*  !proto:udp  bytes>1M">
-    <button id="qback" title="Back: undo the last filter change (Alt+←)" aria-label="Undo the last filter change" disabled>↶</button>
+    <button id="qback" title="Back: undo the last change (the same as the browser's Back)" aria-label="Undo the last change" disabled>↶</button>
     <button id="qlink" title="Copy a link to this view (the filter, time, page and settings; nothing from the capture)" aria-label="Copy a link to this view"><svg viewBox="0 0 24 24" aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/></svg></button>
     <button id="qclear" title="Clear the whole filter" aria-label="Clear the whole filter">✕</button>
     <button id="qhelp" title="Filter syntax" aria-label="Filter syntax">?</button>
@@ -306,6 +308,7 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
 #tz{align-self:flex-start;height:22px;padding:0 8px;border-radius:6px;border:1px solid var(--line);background:var(--raise);color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.02em}
 #tz:hover{border-color:var(--accent);color:var(--ink)}
 #tl{display:block;width:100%;height:100%}
+@media (max-width:600px){footer{height:104px}#tlside{width:104px;gap:4px;padding:0 4px 0 10px}#play{width:36px;height:36px}#winlbl{font-size:10.5px}#tz{height:20px}}
 #tl .up{fill:var(--c2);fill-opacity:.75}
 #tl .dn{fill:var(--c1);fill-opacity:.75}
 #tl .mid{stroke:var(--line)}
@@ -397,6 +400,7 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
 <!--HUNT-->
 <!--LOOKUP-->
 <!--FILTEREDIT-->
+<!--QUERY-->
 </script>
 <script id="list-dyndns" type="text/plain">
 <!--DYNDNS-->

@@ -120,11 +120,13 @@
 
   function prepare(r, name) {
     if (HG.on) closeHostGraph(true);
+    const firstCapture = !D;
     const flows = StrayflowTriage.label(r.flows);
     const names = r.names;
     for (const f of flows) {
       f.sname = svcName(f);
       f.name = (names[f.s] && names[f.s][0]) || null;
+      f.ck = convKey(f);
     }
     const groupIPs = new Set(flows.filter((f) => f.grp).map((f) => f.s));
     // packet order by time (pcaps are usually sorted already)
@@ -170,6 +172,7 @@
         tag: Object.entries(StrayflowTriage.POINTS).map(([v, p]) => ({ v, d: '+' + p })),
       },
     };
+    D.convTotal = new Set(flows.map((f) => f.ck)).size;
     D.sugg.ip = D.sugg.src.concat(D.sugg.dst).slice(0, 60);
     D.sugg.sni = D.sugg.host;
     D.sugg.port = D.sugg.dport;
@@ -177,7 +180,7 @@
     D.demo = name === DEMO_NAME;
     D.fp = StrayflowViewLink.fingerprint({ packets: r.meta.packets, t0: D.t0, t1: D.t1, flows });
     // a new capture keeps the filter, but not the last capture's time window or its undo steps
-    S.query = FE.setTime(S.query, null); qEl.value = S.query; qHist.clear(); qBack.disabled = true;
+    S.query = FE.setTime(S.query, null); qEl.value = S.query; qHist.clear();
     S.win = null; S.sel = null; S.lastClick = null; resetPages();
     // one source host means every band would share a colour: colour by service instead
     S.colorBy = new Set(flows.map((f) => f.c)).size <= 1 ? 'svc' : 'src';
@@ -188,7 +191,7 @@
     render({ anim: 0, timeline: true });
     setDetail(null);
     if (lv) afterLink(lv);
-    syncURL(false);
+    newCapture(firstCapture);
   }
 
   // ------------------------------------------------------------ view links
@@ -200,26 +203,29 @@
   const DEMO_NAME = 'demo.pcap (synthetic)';
   let pending = StrayflowViewLink.decode(location.hash);
   let pendingUses = pending && !pending.fp ? 2 : 1;
+  const waiting = () => !!pending && !!pending.fp;   // a link waiting for its own capture: the address keeps it until then
   const linkBar = $('#linkbar');
   function showLinkBar(html) { linkBar.innerHTML = html; linkBar.hidden = false; }
   function hideLinkBar() { linkBar.hidden = true; linkBar.innerHTML = ''; }
+  const WAIT_HTML = '<b>Load the capture this link was made from.</b> Its view will apply once it\'s open. <button class="btn" data-l="drop">Never mind</button>';
   // the view to apply to the capture just opened, if any; otherwise says what the link is waiting for
   function linkFor() {
     const v = pending;
     if (!v) return null;
     if (!v.fp) { if (--pendingUses <= 0) pending = null; hideLinkBar(); return v; }
     if (v.fp === D.fp) { pending = null; hideLinkBar(); return v; }
-    if (D.demo) showLinkBar('<b>Load the capture this link was made from.</b> Its view will apply once it\'s open. <button class="btn" data-l="drop">Never mind</button>');
+    if (D.demo) showLinkBar(WAIT_HTML);
     else showLinkBar('<b>This isn\'t the capture the link was made from.</b> Its view may not make sense here. <button class="btn" data-l="apply">Apply it anyway</button><button class="btn" data-l="drop">Ignore the link</button>');
     return null;
   }
   linkBar.addEventListener('click', (e) => {
     const b = e.target.closest('[data-l]');
     if (!b) return;
-    const v = pending;
-    pending = null; hideLinkBar();
+    const v = pending || away;
+    pending = null; away = null; hideLinkBar();
     if (b.dataset.l === 'apply' && v && D) { applyLinked(v); toast('Applied the linked view'); }
     else syncURL(false);
+    nav.base = nav.n; updateBack();   // what's behind this entry belongs to another capture now
   });
   // settings first, then the filter; the page and the host graph need the diagram drawn, so they come after
   function useLink(v) {
@@ -240,15 +246,16 @@
     if (v.page > 1 && VIEW.pages && VIEW.pages.length > 1) { S.page = Math.min(v.page, VIEW.pages.length) - 1; render({ anim: 0 }); }
     if (HG.on) closeHostGraph();
   }
-  // a view applied to the capture that's open (a link, or the browser's Back and Forward): one step that ↶ can undo
+  // a view applied to the capture that's open (a link, or the browser's Back and Forward)
   function relink(v) {
     const was = S.query, graph = !!(v.trail && v.trail.length);
     if (HG.on && !graph) closeHostGraph(true);
     useLink(v);
-    if (S.query !== was) { qHist.push(was); qBack.disabled = false; }
+    if (!nav.own && S.query !== was) qHist.push(was);   // in a frame, ↶ keeps its own list
     renderSub();
     if (!graph) { render({ anim: 0, timeline: true }); refreshDetail(); }
     afterLink(v);
+    updateBack();
   }
   function applyLinked(v) { relink(v); syncURL(false); }
   function viewState() {
@@ -259,19 +266,65 @@
     const here = /^https?:$/.test(location.protocol) && !IN_FRAME;
     return (here ? location.origin + location.pathname : 'https://alistair-lamb.github.io/strayflow/dist/strayflow.html') + '#' + StrayflowViewLink.encode(viewState());
   }
-  // keep the address in step with the view: a new history entry for each change you make (so Back and Forward walk
-  // through them), the same entry while a window is being dragged or played. Not while a link waits for its capture.
+
+  // The browser's history holds the views: each change you make is a new entry, so Back and Forward walk through them,
+  // and ↶ is the same as Back. Each entry knows its place (n) and where the open capture's entries begin (base), so ↶
+  // never steps into another capture's views; the browser's Back can, and then it asks. A drag or play is one entry,
+  // written when it ends. In a frame the history may not be ours to use: there ↶ keeps its own list of filters.
+  const nav = { own: false, n: 0, base: 0 };
+  try {
+    if (!IN_FRAME) {
+      const st = history.state;
+      nav.n = st && typeof st.sf === 'number' ? st.sf : 0;
+      history.replaceState(Object.assign({}, st, { sf: nav.n, base: nav.n }), '');
+      nav.base = nav.n; nav.own = true;
+    }
+  } catch (e) { /* no history here */ }
+  let away = null;   // a view from another capture, reached with the browser's Back or Forward
+  function setURL(push, h) {
+    const url = h === '#' ? location.pathname + location.search : h;
+    const st = { sf: push ? nav.n + 1 : nav.n, base: nav.base };
+    try {
+      if (push && nav.own) { history.pushState(st, '', url); nav.n++; } else history.replaceState(nav.own ? st : history.state, '', url);
+    } catch (e) { /* not allowed in some frames */ }
+  }
   function syncURL(push) {
-    if (!D || pending) return;
+    if (!D || waiting()) return;
+    if (away) { away = null; hideLinkBar(); nav.base = nav.n; push = false; }   // working on: this capture stays, in this entry
     const h = '#' + StrayflowViewLink.encode(viewState());
     if (location.hash === h || (h === '#' && !location.hash)) return;
-    try { history[push ? 'pushState' : 'replaceState'](null, '', h === '#' ? location.pathname + location.search : h); } catch (e) { /* not allowed in some frames */ }
+    setURL(push, h);
+    updateBack();
   }
-  window.addEventListener('popstate', () => {
+  // a capture was opened: the first one takes over the page's entry; any later one is a new entry, and starts afresh
+  function newCapture(first) {
+    away = null;
+    if (!waiting()) {
+      const h = '#' + StrayflowViewLink.encode(viewState());
+      if (first || !nav.own) setURL(false, h);
+      else { setURL(true, h); }
+    }
+    nav.base = nav.n;
+    updateBack();
+  }
+  window.addEventListener('popstate', (e) => {
+    const st = e.state || {};
+    if (nav.own) { nav.n = typeof st.sf === 'number' ? st.sf : 0; nav.base = typeof st.base === 'number' ? Math.min(st.base, nav.n) : nav.n; }
+    if (!D || waiting()) return;
     const v = StrayflowViewLink.decode(location.hash) || {};
-    if (!D || pending || (v.fp && v.fp !== D.fp)) return;
+    if (v.fp && v.fp !== D.fp) {
+      away = v;
+      showLinkBar('<b>That view was made on another capture.</b> Open that capture to see it, or stay on this one. <button class="btn" data-l="apply">Apply it here anyway</button><button class="btn" data-l="drop">Stay on this capture</button>');
+      updateBack();
+      return;
+    }
+    if (away) { away = null; hideLinkBar(); }
     relink(v);
   });
+  // a capture you opened is lost if the page goes: ask first
+  window.addEventListener('beforeunload', (e) => { if (D && !D.demo) { e.preventDefault(); e.returnValue = ''; } });
+  function canUndo() { return nav.own ? nav.n > nav.base && !away : qHist.size > 0; }
+  function updateBack() { qBack.disabled = !D || !canUndo(); }
   function copyLink() {
     if (!D) return;
     copyText(viewLink(), 'Link copied. It holds this view, not the capture');
@@ -284,11 +337,12 @@
     const hidden = new Map();
     const ctx = { names: D.names, resolved: D.resolved, owners: LISTS.owners };
     for (const f of D.flows) {
-      const key = convKey(f);
+      const key = f.ck;
       if (!hidden.has(key)) hidden.set(key, !f.grp && StrayflowExclude.shouldHide(f, D.triage.get(key), lists, ctx));
       f.listed = hidden.get(key);
     }
     D.listed = Array.from(hidden.values()).filter(Boolean).length;
+    D.mask = null;
   }
   async function loadOwnList(file) {
     if (file.size > 200e6) { toast('That list is too big (200 MB at most)'); return; }
@@ -356,124 +410,12 @@
     if (D) render({ timeline: true });
   }
 
-  // ------------------------------------------------------------ query language
-  const FIELDS = [
-    ['src', 'source (client) IP, CIDR or glob'], ['dst', 'destination (server) IP or name'], ['ip', 'either side'],
-    ['sport', 'source port'], ['dport', 'destination port, range or list'], ['port', 'either port'],
-    ['svc', 'service, e.g. 443/tcp'], ['proto', 'tcp, udp, icmp…'], ['host', 'DNS name, SNI or HTTP Host'],
-    ['sni', 'TLS server name'], ['ja4', 'TLS client fingerprint'], ['cert', 'certificate subject, issuer, name or SHA-256'], ['method', 'HTTP method'], ['uri', 'HTTP path'], ['ua', 'HTTP user agent'],
-    ['bytes>', 'conversation bytes, e.g. bytes>1M'], ['sent>', 'bytes sent by source'], ['recv>', 'bytes received'],
-    ['packets>', 'conversation packets'], ['sessions>', 'sessions in conversation'],
-    ['score>', 'triage score, 0 to 100'], ['tag', 'triage tag, e.g. tag:periodic'], ['time', 'time window, e.g. time:03:04:01Z-03:09:01Z'],
-  ];
-  const ALIAS = StrayflowFilterEdit.ALIAS;
-
+  // ------------------------------------------------------------ query language (src/query.js)
   const FE = StrayflowFilterEdit;
-  const { textMatcher } = FE;
-  // an address, range, glob or name; a comma list means any of them (src:10.0.0.1,10.0.0.2)
-  const ipMatcher = (v) => FE.anyOf(v, (x) => FE.ipMatcher(x, D.names));
-  const anyText = (v) => FE.anyOf(v, textMatcher);
-  function portMatcher(v) {
-    const parts = v.split(',').map((p) => {
-      const r = p.match(/^(\d+)-(\d+)$/);
-      if (r) return [+r[1], +r[2]];
-      if (/^\d+$/.test(p)) return [+p, +p];
-      return null;
-    });
-    if (parts.some((p) => !p)) return null;
-    return (port) => parts.some(([a, b]) => port >= a && port <= b);
-  }
-  function unit(n, u) { return n * ({ k: 1e3, m: 1e6, g: 1e9 }[(u || '').toLowerCase()] || 1); }
-
-  function tagMatcher(v) {
-    const id = v.toLowerCase();
-    if (!StrayflowTriage.POINTS[id]) return null;
-    const want = id === 'periodic' ? ['periodic', 'jittered'] : [id];   // "periodic" covers both kinds
-    return (c) => D.triage.get(c.key).tags.some((g) => want.includes(g.id));
-  }
-
-  function compileQuery(q) {
-    const tokens = (q.match(/(?:[^\s"]+|"[^"]*")+/g) || []);
-    const flowGroups = new Map();   // field|neg -> [matchers]
-    const convTests = [];
-    const tagTests = [];            // repeated tag: terms mean either, like any other field
-    const errors = [];
-    for (let tok of tokens) {
-      let neg = false;
-      if (tok[0] === '!' || (tok[0] === '-' && tok.length > 1 && !/^-\d/.test(tok))) { neg = true; tok = tok.slice(1); }
-      tok = tok.replace(/"/g, '');
-      if (!tok) continue;
-      const num = tok.match(/^(bytes|sent|recv|received|packets|pkts|sessions|score)(>=|<=|>|<|=)(\d+(?:\.\d+)?)([kmg]?)b?$/i);
-      if (num) {
-        const key = { received: 'recv', pkts: 'packets' }[num[1].toLowerCase()] || num[1].toLowerCase();
-        const val = unit(+num[3], num[4]);
-        const op = num[2];
-        const get = (c) => key === 'bytes' ? c.bc + c.bs : key === 'sent' ? c.bc : key === 'recv' ? c.bs : key === 'packets' ? c.pc + c.ps : key === 'score' ? D.triage.get(c.key).score : c.n;
-        const cmp = { '>': (a) => a > val, '<': (a) => a < val, '>=': (a) => a >= val, '<=': (a) => a <= val, '=': (a) => a === val }[op];
-        convTests.push(neg ? (c) => !cmp(get(c)) : (c) => cmp(get(c)));
-        continue;
-      }
-      const tag = tok.match(/^tag:(.+)$/i);
-      if (tag) {
-        const t = tagMatcher(tag[1]);
-        if (!t) { errors.push('Unknown tag “' + tag[1] + '”'); continue; }
-        if (neg) convTests.push((c) => !t(c)); else tagTests.push(t);
-        continue;
-      }
-      const kv = tok.match(/^([a-z]+):(.+)$/i);
-      let field, m;
-      if (kv) {
-        field = kv[1].toLowerCase();
-        field = ALIAS[field] || field;
-        const v = kv[2];
-        switch (field) {
-          case 'src': { const t = ipMatcher(v); m = t && ((f) => t(f.c)); break; }
-          case 'dst': { const t = ipMatcher(v); m = t && ((f) => t(f.s)); break; }
-          case 'ip': { const t = ipMatcher(v); m = t && ((f) => t(f.c) || t(f.s)); break; }
-          case 'sport': { const t = portMatcher(v); m = t && ((f) => t(f.cp)); break; }
-          case 'dport': { const t = portMatcher(v); m = t && ((f) => t(f.sp)); break; }
-          case 'port': { const t = portMatcher(v); m = t && ((f) => t(f.cp) || t(f.sp)); break; }
-          case 'proto': { const lv = v.toLowerCase(); m = (f) => f.pn === lv || String(f.proto) === lv; break; }
-          case 'svc': {
-            const lvs = v.toLowerCase().split(',').filter(Boolean);
-            m = lvs.length ? (f) => lvs.some((lv) => f.svc === lv || f.svc.split('/')[0] === lv || f.sname === lv) : null;
-            break;
-          }
-          case 'host': { const t = anyText(v); if (!t) break; m = (f) => t(f.name) || t(f.sni) || (!!f.http && f.http.some((h) => t(h.host))) || (!!D.names[f.s] && D.names[f.s].some(t)); break; }
-          case 'sni': { const t = textMatcher(v); m = (f) => t(f.sni); break; }
-          case 'cert': { const t = textMatcher(v); m = (f) => !!f.cert && [f.cert.subject, f.cert.issuer, f.cert.sha256, f.cert.sha1, ...f.cert.names].some(t); break; }
-          case 'ja4': { const t = v.includes('*') ? textMatcher(v) : ((lv) => (s) => !!s && s.startsWith(lv))(v.toLowerCase()); m = (f) => t(f.ja4); break; }
-          case 'method': { const lv = v.toUpperCase(); m = (f) => !!f.http && f.http.some((h) => h.method === lv); break; }
-          case 'uri': { const t = textMatcher(v); m = (f) => !!f.http && f.http.some((h) => t(h.uri)); break; }
-          case 'ua': { const t = textMatcher(v); m = (f) => !!f.http && f.http.some((h) => t(h.ua)); break; }
-          case 'time':   // the time window: applied through S.win, so it only needs to make sense here
-            if (neg) errors.push('A time window can\'t be negated');
-            else if (D && !FE.parseTime(v, D.t0, D.t1, isUTC())) errors.push('Bad time “' + v + '”: write time:03:04:01Z-03:09:01Z');
-            continue;
-          default: errors.push('Unknown field “' + field + '”'); continue;
-        }
-        if (!m) { errors.push('Bad value in “' + tok + '”'); continue; }
-      } else {
-        field = '*' + tok;  // free text — each word is its own AND group
-        const t = textMatcher(tok);
-        m = (f) => t(f.c) || t(f.s) || t(f.name) || t(f.sni) || t(f.svc) || t(f.sname) || (!!f.http && f.http.some((h) => t(h.host) || t(h.uri)));
-      }
-      const key = field + '|' + (neg ? 1 : 0);
-      if (!flowGroups.has(key)) flowGroups.set(key, { neg, ms: [] });
-      flowGroups.get(key).ms.push(m);
-    }
-    if (tagTests.length) convTests.push((c) => tagTests.some((t) => t(c)));
-    const groups = Array.from(flowGroups.values());
-    return {
-      errors,
-      flow: (f) => groups.every((g) => {
-        const hit = g.ms.some((m) => m(f));
-        return g.neg ? !hit : hit;
-      }),
-      conv: (c) => convTests.every((t) => t(c)),
-      empty: !groups.length && !convTests.length,
-    };
-  }
+  const ALIAS = FE.ALIAS;
+  const FIELDS = StrayflowQuery.FIELDS;
+  const queryCtx = () => (D ? { names: D.names, triage: D.triage, t0: D.t0, t1: D.t1, utc: isUTC() } : {});
+  const compileQuery = (q) => StrayflowQuery.compile(q, queryCtx());
 
   // ------------------------------------------------------------ compute a view
   function lowerBound(t) {
@@ -501,8 +443,14 @@
     $('#qbox').classList.toggle('bad', Q.errors.length > 0);
     $('#qbox').title = Q.errors.join('\n');
     const flows = D.flows;
-    const mask = new Uint8Array(flows.length);
-    for (let i = 0; i < flows.length; i++) mask[i] = (S.hideGroup && flows[i].grp) || (S.hideList && flows[i].listed) ? 0 : (Q.empty || Q.flow(flows[i])) ? 1 : 0;
+    // which sessions the filter keeps doesn't depend on the time, so a drag or play reuses it (never change it in place)
+    const mkey = nonTime(S.query) + '|' + S.hideGroup + '|' + S.hideList;
+    let mask = D.mask && D.mask.key === mkey ? D.mask.bits : null;
+    if (!mask) {
+      mask = new Uint8Array(flows.length);
+      for (let i = 0; i < flows.length; i++) mask[i] = (S.hideGroup && flows[i].grp) || (S.hideList && flows[i].listed) ? 0 : (Q.empty || Q.flow(flows[i])) ? 1 : 0;
+      D.mask = { key: mkey, bits: mask };
+    }
 
     let W = null;
     if (win) {
@@ -523,7 +471,7 @@
       const f = flows[i];
       let bc = f.bc, bs = f.bs, pc = f.pc, ps = f.ps;
       if (W) { bc = W.bc[i]; bs = W.bs[i]; pc = W.pc[i]; ps = W.ps[i]; if (!pc && !ps) continue; }
-      const key = convKey(f);
+      const key = f.ck;
       let c = convMap.get(key);
       if (!c) {
         c = { key, c: f.c, s: f.s, svc: f.svc, sp: f.sp, proto: f.proto, pn: f.pn, sname: f.sname, name: f.name, grp: f.grp, flows: [], bc: 0, bs: 0, pc: 0, ps: 0, n: 0, first: Infinity, last: -Infinity };
@@ -542,7 +490,7 @@
       convs.push(c);
     }
     convs.sort((a, b) => b.v - a.v);
-    return { convs, convMap, mask, total: new Set(flows.map(convKey)).size };
+    return { convs, convMap, mask, total: D.convTotal };
   }
 
   // ------------------------------------------------------------ graph
@@ -753,6 +701,12 @@
 
   function resetPages() { S.page = 0; S.expanded = new Set(); S.anchor = null; }   // the anchor is for resizes; anything else starts at page 1
 
+  // a band and the wider target under a thin one behave the same
+  const bandEvents = (sel) => sel
+    .on('mouseenter', (e, d) => { S.hover = { type: 'path', key: d.path.key }; applyFocus(); showTip(e, d.path); })
+    .on('mousemove', moveTip)
+    .on('mouseleave', () => { S.hover = null; applyFocus(); hideTip(); })
+    .on('click', (e, d) => { e.stopPropagation(); select({ type: 'path', key: d.path.key }); });
   function render(opt) {
     if (!D) return;
     opt = opt || {};
@@ -820,19 +774,13 @@
         (exit) => exit.call((x) => x.transition(t).attr('stroke-width', 0).remove()),
       )
       .style('stroke', (d) => 'var(--c' + d.path.color + ')')
-      .on('mouseenter', (e, d) => { S.hover = { type: 'path', key: d.path.key }; applyFocus(); showTip(e, d.path); })
-      .on('mousemove', moveTip)
-      .on('mouseleave', () => { S.hover = null; applyFocus(); hideTip(); })
-      .on('click', (e, d) => { e.stopPropagation(); select({ type: 'path', key: d.path.key }); });
+      .call(bandEvents);
     // a band thinner than HIT_W gets a target that wide underneath it: easy to hit, and it never covers another band
     gHit.selectAll('path.hit')
       .data(g.links.filter((d) => d.width < HIT_W), (d) => d.key)
       .join('path').attr('class', 'hit')
       .attr('d', linkPath).attr('stroke-width', HIT_W)
-      .on('mouseenter', (e, d) => { S.hover = { type: 'path', key: d.path.key }; applyFocus(); showTip(e, d.path); })
-      .on('mousemove', moveTip)
-      .on('mouseleave', () => { S.hover = null; applyFocus(); hideTip(); })
-      .on('click', (e, d) => { e.stopPropagation(); select({ type: 'path', key: d.path.key }); });
+      .call(bandEvents);
 
     // label collision pass per column
     const shown = new Set();
@@ -1486,7 +1434,7 @@
       '<h3>Threat intel</h3><p>Certificates, addresses and names are checked against a built-in list' + (INTEL.builtin ? ' from ' + INTEL.builtin.updated : '') + '. The same button takes a ThreatFox export or your own CSV. Sources: Spamhaus DROP © The Spamhaus Project, abuse.ch SSLBL, ESET, Volexity, Zscaler ThreatLabz, Cisco Talos. <a href="https://github.com/alistair-lamb/strayflow/blob/main/lists/intel-sources.md" target="_blank" rel="noopener">Details and licenses</a></p>' +
       '<h3>Try on the demo</h3>' +
       ['score>=40', 'dport:8443', 'sent>1M', 'proto:udp !dport:443', 'host:*google*', 'method:GET'].map((q) => '<p><a href="#" data-act="try" data-q="' + esc(q) + '"><code>' + esc(q) + '</code></a></p>').join('') +
-      '<h3>Clicks</h3><p>The filter bar holds the whole filter, and clicks edit it. Click a source, service or destination to put it in the filter (<code>src:</code>, <code>svc:</code> or <code>dst:</code>), replacing only that part. Hold Shift and click several to have any of them (<code>src:a,b</code>); they apply when you let go of Shift. Click it again, or press Esc, to take it back out. ↶ by the filter, or Alt+←, undoes the last change, clicked or typed. Clicking a band only opens its details. Hover a band or node to trace it. Drag on the timeline to choose a time window, double-click it to clear, ▶ to replay.</p>' +
+      '<h3>Clicks</h3><p>The filter bar holds the whole filter, and clicks edit it. Click a source, service or destination to put it in the filter (<code>src:</code>, <code>svc:</code> or <code>dst:</code>), replacing only that part. Hold Shift and click several to have any of them (<code>src:a,b</code>); they apply when you let go of Shift. Click it again, or press Esc, to take it back out. ↶ by the filter undoes the last change, clicked or typed; it\'s the same as the browser\'s Back, and Forward redoes it. Clicking a band only opens its details. Hover a band or node to trace it. Drag on the timeline to choose a time window, double-click it to clear, ▶ to replay.</p>' +
       '<h3>Time</h3><p>The time window is part of the filter: dragging on the timeline writes <code>time:03:04:01Z-03:09:01Z</code>, and typing one moves the timeline. Times are in UTC (the <code>Z</code>) unless you switch the button under ▶ to <b>Local</b>, this computer\'s clock; then the term has no Z. A time can name its own zone, so a term pasted from someone elsewhere means the same: <code>time:19:04-19:09-08:00</code>, <code>time:08:34Z-08:39Z</code>. When the capture runs past midnight the term has dates: <code>time:2026-12-13T23:58:00Z-2026-12-14T00:03:00Z</code>. Captures under two minutes get milliseconds. Delete the term, or double-click the timeline, for the whole capture.</p>' +
       '<h3>Links</h3><p><b>Copy link</b> (🔗 by the filter, or in Export) gives an address that opens this view: the filter and time, the page, the settings and the host graph. It all sits after the <code>#</code>, which browsers never send to a server, and none of the capture is in it, only a short fingerprint of it. The window is held as seconds from the capture\'s start, so it opens on the same moment in any time zone, shown in the reader\'s choice of UTC or local. Whoever opens it loads the same capture to see the view; a different capture asks first. The address bar follows the view too, so Back, Forward and bookmarks work.</p>' +
       '<h3>Pages</h3><p>When there is more than one screen holds, the diagram splits into pages instead of growing. Each page has a share of the destinations and every source and service that talks to them, so both ends of every band are in view. Page 1 has the highest scores. Turn pages with the arrows under the diagram, or ← and →.</p></div>';
@@ -1554,13 +1502,7 @@
   // Every change to the filter, typed or clicked, comes through here, so Back can undo it
   const qHist = FE.history(100);
   // the time term as a window, held to the capture: what the timeline and the diagram use
-  function winFromQuery(q) {
-    const v = FE.timeOf(q);
-    const w = v && D ? FE.parseTime(v, D.t0, D.t1, isUTC()) : null;
-    if (!w) return null;
-    const a = Math.max(w[0], D.t0), b = Math.min(w[1], D.t1);
-    return b > a ? [a, b] : w;
-  }
+  const winFromQuery = (q) => (D ? StrayflowQuery.timeWindow(q, queryCtx()).win : null);
   const nonTime = (q) => FE.setTime(q, null);
   function applyPicks() {
     if (picking == null) return;
@@ -1581,20 +1523,21 @@
     clearTimeout(qTimer);
     qEl.value = q;
     if (q === S.query) { refreshDetail(); return; }
-    if (!opt.undoing) qHist.push(S.query);
-    qBack.disabled = !qHist.size;
+    if (!opt.undoing && !nav.own) qHist.push(S.query);
     if (!opt.keepSel && S.sel && S.sel.type === 'node' && nonTime(q) !== nonTime(S.query)) S.sel = null;
     S.query = q;
     S.win = winFromQuery(q);
     resetPages();
     filterChanged();
     syncURL(true);
+    updateBack();
   }
   // the host graph, when it's open, follows the filter too
   function filterChanged() { if (HG.on) hgRefilter(); else render({ timeline: true }); }
   function filterBack() {
+    if (nav.own) { if (canUndo()) history.back(); else toast('Nothing to undo'); return; }
     const q = qHist.back();
-    qBack.disabled = !qHist.size;
+    updateBack();
     if (q == null) { toast('Nothing to undo'); return; }
     S.lastClick = null;
     applyQuery(q, { undoing: true });
@@ -1621,7 +1564,7 @@
     const neg = tok[0] === '!' ? '!' : '';
     const t = tok.slice(neg.length);
     acItems = [];
-    const kv = t.match(/^([a-z]+):(.*)$/i);
+    const kv = t.match(/^([a-z][a-z0-9]*):(.*)$/i);
     if (kv) {
       const field = ALIAS[kv[1].toLowerCase()] || kv[1].toLowerCase();
       const list = D.sugg[field] || [];
@@ -1755,7 +1698,6 @@
     updateWinLabel();
     const done = e.type === 'end' && !S.playing;
     if (done) commitGesture();
-    else syncURL(false);
     cancelAnimationFrame(brushRaf);
     const anim = S.playing ? 160 : e.type === 'end' ? 380 : 140;
     brushRaf = requestAnimationFrame(() => (HG.on ? (drawHostGraph(), done && drawTimeline(hgTimelineView())) : render({ anim, timeline: done })));
@@ -1763,13 +1705,14 @@
   function commitGesture() {
     if (gesture == null) return;
     if (gesture !== S.query) {
-      qHist.push(gesture); qBack.disabled = false;
+      if (!nav.own) qHist.push(gesture);
       if (S.sel && S.sel.type === 'node' && nonTime(gesture) !== nonTime(S.query)) S.sel = null;
     }
     gesture = null;
     S.win = winFromQuery(S.query);
     updateWinLabel();
     syncURL(true);
+    updateBack();
   }
   function updateWinLabel() {
     const w = S.win;
@@ -1957,55 +1900,58 @@
     const win = S.win || [D.t0, D.t1];
     const live = (d) => d.more || HGX.live(HG.edges.get('e:' + d.id).convs, win);
     const at = (d, f) => ({ tx: c.x + (d.x - c.x) * f, ty: c.y + (d.y - c.y) * f });
-    hgEdges.selectAll('line').data(g.nodes, (d) => d.id).join('line')
+    hgEdges.selectAll('line').data(g.nodes, (d) => d.id).join((en) => en.append('line').call(hgEdgeEvents))
       .attr('class', (d) => 'hge ' + d.band + (sel.type === 'hedge' && sel.key === 'e:' + d.id ? ' on' : ''))
       .classed('off', (d) => !live(d))
       .attr('x1', c.x).attr('y1', c.y).attr('x2', (d) => d.x).attr('y2', (d) => d.y)
       .attr('stroke-width', (d) => d.more ? 1 : HGX.width(d.bytes, HG.maxB) + (d.score >= HGX.HIGH ? 1.5 : 0))
-      .on('mouseenter', (e, d) => { if (d.more) return; hgPeek(d.id, true); tip.innerHTML = hgEdgeTip(HG.edges.get('e:' + d.id)); tip.classList.add('on'); placeTip(e); })
-      .on('mousemove', moveTip)
-      .on('mouseleave', (e, d) => { hgPeek(d.id, false); hideTip(); })
-      .on('click', (e, d) => { e.stopPropagation(); if (d.more) return; select({ type: 'hedge', key: 'e:' + d.id }); drawHostGraph(); })
       .sort((a, b) => a.score - b.score);   // the worst on top
     hgLabels.selectAll('text').data(g.nodes.filter((d) => d.edgeText), (d) => d.id).join('text')
       .attr('class', (d) => 'hgl ' + d.band + (d.edgeLabel ? '' : ' hide'))
       .classed('off', (d) => !live(d))
       .attr('x', (d) => (d.edgeLabel || at(d, 0.55)).tx).attr('y', (d) => (d.edgeLabel || at(d, 0.55)).ty).attr('dy', '0.35em')
       .text((d) => d.edgeText);
-    const ns = hgNodes.selectAll('g.hgn').data(g.nodes, (d) => d.id).join((en) => { const x = en.append('g'); x.append('circle'); x.append('text'); return x; })
+    const ns = hgNodes.selectAll('g.hgn').data(g.nodes, (d) => d.id).join((en) => { const x = en.append('g').call(hgNodeEvents); x.append('circle'); x.append('text'); return x; })
       .attr('class', (d) => 'hgn ' + d.band + (sel.type === 'hnode' && sel.key === d.id ? ' on' : ''))
       .classed('off', (d) => !live(d))
-      .attr('transform', (d) => 'translate(' + d.x + ',' + d.y + ')')
-      .on('mouseenter', (e, d) => { hgPeek(d.id, true); tip.innerHTML = hgNodeTip(d); tip.classList.add('on'); placeTip(e); })
-      .on('mousemove', moveTip)
-      .on('mouseleave', (e, d) => { hgPeek(d.id, false); hideTip(); })
-      .on('click', (e, d) => {
-        e.stopPropagation(); hideTip();
-        if (d.more) { HG.limit += HGX.LIMIT; hgLayout(false); return; }
-        select({ type: 'hnode', key: d.id });
-        drawHostGraph();
-      })
-      .on('dblclick', (e, d) => { e.stopPropagation(); if (!d.more) recenter(d.id); })
-      .on('contextmenu', (e, d) => { if (!d.more) openLookupMenu(e, d.id); });
+      .attr('transform', (d) => 'translate(' + d.x + ',' + d.y + ')');
     ns.select('circle').attr('r', (d) => d.r);
     ns.select('text').attr('class', (d) => d.label ? null : 'hide').each(function (d) {
       const L = d.label || { tx: d.side === 'r' ? d.r + 5 + d.x : d.x - d.r - 5, ty: d.y, anchor: d.side === 'r' ? 'start' : 'end' };
       d3.select(this).attr('x', L.tx - d.x).attr('y', L.ty - d.y).attr('dy', '0.35em').attr('text-anchor', L.anchor).text(d.text);
     });
     // the middle, on top of everything, its label on a solid background so nothing runs through it
-    const m = hgMid.selectAll('g.hgn').data([c], (d) => d.id).join((en) => { const x = en.append('g'); x.append('circle'); x.append('rect').attr('class', 'bg'); x.append('text'); return x; })
+    const m = hgMid.selectAll('g.hgn').data([c], (d) => d.id).join((en) => { const x = en.append('g').call(hgMidEvents); x.append('circle'); x.append('rect').attr('class', 'bg'); x.append('text'); return x; })
       .attr('class', 'hgn center' + (sel.type === 'hnode' && sel.key === c.id ? ' on' : ''))
-      .attr('transform', 'translate(' + c.x + ',' + c.y + ')')
-      .on('mouseenter', (e) => { tip.innerHTML = '<div class="t">' + esc(hgName(c.id)) + (hgName(c.id) !== c.id ? '  ' + esc(c.id) : '') + '</div><div class="r"><span>In the middle</span></div>'; tip.classList.add('on'); placeTip(e); })
-      .on('mousemove', moveTip).on('mouseleave', hideTip)
-      .on('click', (e) => { e.stopPropagation(); select({ type: 'hnode', key: c.id }); drawHostGraph(); })
-      .on('contextmenu', (e) => openLookupMenu(e, c.id));
+      .attr('transform', 'translate(' + c.x + ',' + c.y + ')');
     m.select('circle').attr('r', c.r);
     m.select('rect').attr('x', c.box.x0 - c.x).attr('y', c.box.y0 - c.y).attr('width', c.box.x1 - c.box.x0).attr('height', c.box.y1 - c.box.y0).attr('rx', 4);
     m.select('text').attr('x', 0).attr('y', (c.box.y0 + c.box.y1) / 2 - c.y).attr('dy', '0.35em').attr('text-anchor', 'middle').text(c.text);
     const n = g.nodes.filter((d) => !d.more && live(d)).length;
     $('#hgcount').textContent = fmtInt(n) + (n === 1 ? ' host' : ' hosts');
   }
+  const hgEdgeEvents = (sel) => sel
+    .on('mouseenter', (e, d) => { if (d.more) return; hgPeek(d.id, true); tip.innerHTML = hgEdgeTip(HG.edges.get('e:' + d.id)); tip.classList.add('on'); placeTip(e); })
+    .on('mousemove', moveTip)
+    .on('mouseleave', (e, d) => { hgPeek(d.id, false); hideTip(); })
+    .on('click', (e, d) => { e.stopPropagation(); if (d.more) return; select({ type: 'hedge', key: 'e:' + d.id }); drawHostGraph(); });
+  const hgNodeEvents = (sel) => sel
+    .on('mouseenter', (e, d) => { hgPeek(d.id, true); tip.innerHTML = hgNodeTip(d); tip.classList.add('on'); placeTip(e); })
+    .on('mousemove', moveTip)
+    .on('mouseleave', (e, d) => { hgPeek(d.id, false); hideTip(); })
+    .on('click', (e, d) => {
+      e.stopPropagation(); hideTip();
+      if (d.more) { HG.limit += HGX.LIMIT; hgLayout(false); return; }
+      select({ type: 'hnode', key: d.id });
+      drawHostGraph();
+    })
+    .on('dblclick', (e, d) => { e.stopPropagation(); if (!d.more) recenter(d.id); })
+    .on('contextmenu', (e, d) => { if (!d.more) openLookupMenu(e, d.id); });
+  const hgMidEvents = (sel) => sel
+    .on('mouseenter', (e, d) => { tip.innerHTML = '<div class="t">' + esc(hgName(d.id)) + (hgName(d.id) !== d.id ? '  ' + esc(d.id) : '') + '</div><div class="r"><span>In the middle</span></div>'; tip.classList.add('on'); placeTip(e); })
+    .on('mousemove', moveTip).on('mouseleave', hideTip)
+    .on('click', (e, d) => { e.stopPropagation(); select({ type: 'hnode', key: d.id }); drawHostGraph(); })
+    .on('contextmenu', (e, d) => openLookupMenu(e, d.id));
   function hgEdgeTip(d) {
     const dir = d.out && d.in ? '⇄' : d.out ? '→' : '←';
     return '<div class="t">' + esc(hgName(HG.center)) + ' ' + dir + ' ' + esc(hgName(d.to)) + '</div>' +
@@ -2286,12 +2232,13 @@
       if (!band) S.lastClick = null;
       if (lc && FE.has(qEl.value, lc.field, lc.value).shown) applyQuery(FE.remove(qEl.value.trim(), lc.field, lc.value)); else refreshDetail();
     }
-    if (e.key === 'ArrowLeft' && e.altKey && !e.ctrlKey && !e.metaKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); filterBack(); return; }   // and not the browser's Back, which would leave the page
+    if (e.key === 'ArrowLeft' && e.altKey && !nav.own && !e.ctrlKey && !e.metaKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); filterBack(); return; }   // in a frame; elsewhere it's the browser's Back, which ↶ also uses
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !HG.on && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
       if (VIEW && VIEW.pages && VIEW.pages.length > 1) { e.preventDefault(); turnPage(e.key === 'ArrowRight' ? 1 : -1); }
     }
     if (e.key === ' ' && e.target === document.body) { e.preventDefault(); S.playing ? stopPlay() : startPlay(); }
   });
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('button'); if (b && e.detail > 0 && b === document.activeElement) b.blur(); });
   chartEl.addEventListener('click', () => { if (S.sel) { S.sel = null; applyFocus(); refreshDetail(); } });
   // working the diagram takes the keyboard back from the filter box, so Esc and the arrow keys reach it
   chartEl.addEventListener('pointerdown', () => { if (document.activeElement === qEl) qEl.blur(); });
@@ -2338,7 +2285,7 @@
   function showEmptyStart() {
     $('#sub').innerHTML = '<span>Open or drop a capture or Zeek logs to begin. Everything stays in this browser.</span>';
     detail.innerHTML = helpHTML();
-    if (pending) showLinkBar('<b>Load the capture this link was made from.</b> Its view will apply once it\'s open. <button class="btn" data-l="drop">Never mind</button>');
+    if (pending) showLinkBar(WAIT_HTML);
   }
   async function loadIntel() {
     try {

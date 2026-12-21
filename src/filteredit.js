@@ -14,7 +14,7 @@
   function parse(text) {
     let t = text, neg = false;
     if (t[0] === '!' || (t[0] === '-' && t.length > 1 && !/^-\d/.test(t))) { neg = true; t = t.slice(1); }
-    const kv = /^([a-z]+):(.+)$/i.exec(t.replace(/"/g, ''));
+    const kv = /^([a-z][a-z0-9]*):(.+)$/i.exec(t.replace(/"/g, ''));
     if (!kv) return { text, neg, field: null };
     const field = ALIAS[kv[1].toLowerCase()] || kv[1].toLowerCase();
     const vals = LISTS.has(field) ? kv[2].split(',').filter(Boolean) : [kv[2]];
