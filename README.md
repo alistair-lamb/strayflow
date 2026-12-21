@@ -49,6 +49,7 @@ These are real malware traffic captures published for training. They aren't incl
 | **Hide the noise** | One click hides broadcast and multicast traffic, detected from the destination MAC as well as the IP range. |
 | **Light or dark** | Light by default, dark one click away; the choice is remembered. |
 | **Fits the screen** | Each column shows as many nodes as fit and folds the long tail into an **Other (n)** node. Click it to expand. |
+| **Host graph** | Click a host, then **Host graph**, to see one machine at a time: it sits in the middle with everything it talked to around it, worst first. Links are coloured by score and get thicker with traffic on a log scale; each is labelled with its service, each host with its name when one was seen. Click a neighbour to add its own connections, slide or replay time to watch connections appear as they start, and click a link for the full details. **← Sankey** goes back to where you were. |
 | **Inside the handshake** | JA4 fingerprints for TLS and QUIC, and server certificates up to TLS 1.2. Click a fingerprint to see everything that client software talked to. |
 | **Zeek logs and huge captures** | Open `conn.log` directly, or use the [command line](#big-captures-and-the-command-line) to turn gigabytes into a small file that opens in seconds. |
 | **Export and share** | The diagram as PNG or SVG, the view as JSON, or a link that carries your filter and settings but nothing from the capture. |
@@ -295,7 +296,7 @@ npm test           # all tests
 npm run demo       # regenerate the synthetic capture
 ```
 
-Source lives in `src/`: `parser.js` (pure JS, also runs under Node), `quic.js`, `ja4.js` and `cert.js` (QUIC's first packets, fingerprints, certificates), `zeek.js` and `session.js` (the other file formats), `open.js` (works out which is which), `triage.js` (tags and score), `intel.js` (threat lists), `exclude.js` (hiding listed sites) and `viewlink.js` (shared views), which also run under Node, `app.js` (the viewer) and `index.html` (layout and styles).
+Source lives in `src/`: `parser.js` (pure JS, also runs under Node), `quic.js`, `ja4.js` and `cert.js` (QUIC's first packets, fingerprints, certificates), `zeek.js` and `session.js` (the other file formats), `open.js` (works out which is which), `triage.js` (tags and score), `intel.js` (threat lists), `exclude.js` (hiding listed sites), `viewlink.js` (shared views) and `hostgraph.js` (the host graph's data), which also run under Node, `app.js` (the viewer) and `index.html` (layout and styles).
 
 ## Limits
 

@@ -108,6 +108,7 @@
   }
 
   function prepare(r, name) {
+    if (HG.on) closeHostGraph(true);
     const flows = StrayflowTriage.label(r.flows);
     const names = r.names;
     for (const f of flows) {
@@ -425,7 +426,8 @@
     return S.metric === 'packets' ? fmtInt(v) + ' pkts' : S.metric === 'sessions' ? fmtInt(v) + (v === 1 ? ' session' : ' sessions') : fmtBytes(v);
   }
 
-  function computeView() {
+  function computeView(opt) {
+    const win = opt && opt.allTime ? null : S.win;
     const Q = compileQuery(S.query);
     $('#qbox').classList.toggle('bad', Q.errors.length > 0);
     $('#qbox').title = Q.errors.join('\n');
@@ -434,9 +436,9 @@
     for (let i = 0; i < flows.length; i++) mask[i] = (S.hideGroup && flows[i].grp) || (S.hideList && flows[i].listed) ? 0 : (Q.empty || Q.flow(flows[i])) ? 1 : 0;
 
     let W = null;
-    if (S.win) {
+    if (win) {
       W = { bc: new Float64Array(flows.length), bs: new Float64Array(flows.length), pc: new Uint32Array(flows.length), ps: new Uint32Array(flows.length) };
-      const a = lowerBound(S.win[0]), z = lowerBound(S.win[1]);
+      const a = lowerBound(win[0]), z = lowerBound(win[1]);
       const { flow, len, dir, cnt } = D.pk;
       for (let k = a; k < z; k++) {
         const i = D.order ? D.order[k] : k;
@@ -1055,7 +1057,9 @@
     let html;
     if (!s) html = overviewHTML();
     else if (s.type === 'help') html = helpHTML();
-    else if (s.type === 'conv') html = convHTML(VIEW.convMap.get(s.key));
+    else if (s.type === 'conv') html = convHTML((HG.on ? HG.view : VIEW).convMap.get(s.key));
+    else if (s.type === 'hnode') html = hostHTML(s.key);
+    else if (s.type === 'hedge') html = edgeHTML(HG.edges.get(s.key));
     else if (s.type === 'path') html = pathHTML(VIEW.graph.paths.get(s.key));
     else if (s.type === 'node') html = nodeHTML(VIEW.graph.nodes.find((n) => n.id === s.key));
     detail.innerHTML = html || overviewHTML();
@@ -1134,7 +1138,8 @@
     }
     h += '</dl>';
     h += '<div class="grid" style="margin-top:12px"><div class="stat"><div>Sent</div><b>' + fmtBytes(bc) + '</b></div><div class="stat"><div>Received</div><b>' + fmtBytes(bs) + '</b></div></div>';
-    h += '<div class="acts"><button data-act="include" data-f="' + field + '" data-v="' + esc(nd.key) + '">Show only this</button><button data-act="exclude" data-f="' + field + '" data-v="' + esc(nd.key) + '">Hide this</button></div>';
+    h += '<div class="acts">' + (nd.col !== 'v' && !nd.other ? '<button data-act="graph" data-v="' + esc(nd.key) + '" title="Everything this host talked to, as a graph">Host graph</button>' : '') +
+      '<button data-act="include" data-f="' + field + '" data-v="' + esc(nd.key) + '">Show only this</button><button data-act="exclude" data-f="' + field + '" data-v="' + esc(nd.key) + '">Hide this</button></div>';
     h += '<h3>Conversations (' + convs.length + ')</h3>' + convs.slice(0, 200).map((c) => convRow(c)).join('');
     return h;
   }
@@ -1213,7 +1218,8 @@
       fl.slice(0, 300).map((f) => '<tr><td>' + fmtClock(new Date(f.first * 1000)) + '</td><td>' + (f.cp || '—') + '</td><td>' + fmtDur(f.last - f.first) + '</td><td>' + fmtBytes(f.bc) + '</td><td>' + fmtBytes(f.bs) + '</td><td>' +
         (f.proto === 6 ? (f.rst ? 'reset' : f.fin ? 'closed' : f.synack ? 'open' : f.syn ? 'no reply' : 'mid-stream') : f.pn) + '</td></tr>').join('') +
       '</table></div>' + (fl.length > 300 ? '<p class="note">First 300 of ' + fl.length + ' sessions.</p>' : '');
-    h += '<div class="acts"><button data-act="include-conv" data-k="' + esc(c.key) + '">Show only this</button><button data-act="exclude-conv" data-k="' + esc(c.key) + '">Hide this</button><button data-act="copy-conv" data-k="' + esc(c.key) + '">Copy as JSON</button></div>';
+    h += '<div class="acts"><button data-act="graph" data-v="' + esc(c.c) + '" title="Everything the source talked to, as a graph">Host graph: source</button><button data-act="graph" data-v="' + esc(c.s) + '" title="Everything the destination talked to, as a graph">Host graph: destination</button>' +
+      '<button data-act="include-conv" data-k="' + esc(c.key) + '">Show only this</button><button data-act="exclude-conv" data-k="' + esc(c.key) + '">Hide this</button><button data-act="copy-conv" data-k="' + esc(c.key) + '">Copy as JSON</button></div>';
     return h;
   }
 
@@ -1242,11 +1248,14 @@
     e.preventDefault();
     if (a.dataset.conv) { select({ type: 'conv', key: a.dataset.conv }); return; }
     const act = a.dataset.act;
-    if (act === 'overview') { S.sel = null; applyFocus(); refreshDetail(); }
+    if (act === 'overview') { S.sel = null; applyFocus(); refreshDetail(); drawHostGraph(); }
     else if (act === 'help') select({ type: 'help' });
     else if (act === 'try') setQuery(a.dataset.q);
     else if (act === 'ja4') setQuery('ja4:' + a.dataset.v);
     else if (act === 'more') addToken('score>=15');
+    else if (act === 'graph' || act === 'hg-center') openHostGraph(a.dataset.v);
+    else if (act === 'hg-expand') { expandHost(a.dataset.v); refreshDetail(); }
+    else if (act === 'hg-sankey') { closeHostGraph(true); addToken('ip:' + a.dataset.v); }
     else if (act === 'include' || act === 'exclude') addToken((act === 'exclude' ? '!' : '') + a.dataset.f + ':' + a.dataset.v);
     else if (act === 'include-conv' || act === 'exclude-conv') {
       const c = VIEW.convMap.get(a.dataset.k);
@@ -1484,6 +1493,244 @@
   }
   $('#play').addEventListener('click', () => (S.playing ? stopPlay() : startPlay()));
 
+  // ------------------------------------------------------------ host graph
+  // One host in the middle and everything it talked to around it, worst first. Clicking a neighbour adds its own
+  // neighbours without moving what's already placed. Filters and hide lists apply; the time window becomes the
+  // range of the graph's own slider.
+  const HGX = StrayflowHostGraph;
+  const HG = { on: false, center: null, nodes: new Map(), edges: new Map(), view: null, t0: 0, t1: 0, t: 0, playing: false, raf: 0 };
+  const hgSvg = d3.select('#hg');
+  const hgRoot = hgSvg.append('g'), hgEdges = hgRoot.append('g'), hgLabels = hgRoot.append('g'), hgNodes = hgRoot.append('g');
+  const hgZoom = d3.zoom().scaleExtent([0.2, 4]).on('zoom', (e) => hgRoot.attr('transform', e.transform));
+  hgSvg.call(hgZoom).on('dblclick.zoom', null);
+  const hgName = (ip) => (D.names[ip] && D.names[ip][0]) || ip;
+
+  function openHostGraph(ip) {
+    if (!D) return;
+    stopPlay(); hgStop();
+    if (!HG.on) {
+      HG.view = computeView({ allTime: true });
+      HG.t0 = S.win ? S.win[0] : D.t0; HG.t1 = S.win ? S.win[1] : D.t1;
+      HG.t = HG.t1;
+      $('#hgtime').value = 1000;
+    }
+    HG.on = true;
+    $('#chart').hidden = true; $('#hgv').hidden = false;
+    HG.center = ip; HG.nodes = new Map(); HG.edges = new Map(); HG.rings = 0;
+    const box = $('#hg').getBoundingClientRect();
+    hgSvg.attr('width', box.width).attr('height', box.height);
+    HG.nodes.set(ip, { id: ip, x: box.width / 2, y: box.height / 2, fx: box.width / 2, fy: box.height / 2, hop: 0, expanded: false, limit: HGX.LIMIT });
+    hgSvg.call(hgZoom.transform, d3.zoomIdentity);
+    $('#hgtitle').textContent = hgName(ip) + (hgName(ip) !== ip ? ' (' + ip + ')' : '');
+    $('#hgnote').textContent = [S.query ? 'filtered: ' + S.query : '', S.hideList ? 'popular sites hidden' : '', S.hideGroup ? 'broadcast hidden' : ''].filter(Boolean).join(' · ');
+    hgEdges.selectAll('*').remove(); hgLabels.selectAll('*').remove(); hgNodes.selectAll('*').remove();
+    expandHost(ip, true);
+    S.sel = { type: 'hnode', key: ip };
+    refreshDetail();
+    detail.classList.add('open');
+  }
+  function closeHostGraph(quiet) {
+    hgStop();
+    HG.on = false;
+    $('#hgv').hidden = true; $('#chart').hidden = false;
+    if (S.sel && (S.sel.type === 'hnode' || S.sel.type === 'hedge')) S.sel = null;
+    hideTip();
+    if (!quiet) render({ anim: 0, timeline: true });
+  }
+  $('#hgback').addEventListener('click', () => closeHostGraph());
+  $('#hgreset').addEventListener('click', () => { if (HG.on) openHostGraph(HG.center); });
+
+  function edgeKey(a, b) { return a < b ? a + '|' + b : b + '|' + a; }
+  function expandHost(id, first) {
+    const nd = HG.nodes.get(id);
+    if (!nd || nd.more) return;
+    nd.expanded = true;
+    const all = HGX.neighbours(HG.view.convs, id, hgScore);
+    const { shown, more } = HGX.cut(all, nd.limit);
+    const fresh = shown.filter((n) => !HG.nodes.has(n.key));
+    const c = HG.nodes.get(HG.center), mid = 'more:' + id;
+    // the middle's neighbours go round it in rings, worst at the top; anyone else's fan out away from the middle
+    const atCenter = id === HG.center;
+    const at = atCenter ? HGX.ring(c.x, c.y, fresh.length + (more ? 1 : 0), HG.rings++) : HGX.fan(nd.x, nd.y, c.x, c.y, fresh.length, 95, false);
+    fresh.forEach((n, i) => HG.nodes.set(n.key, { id: n.key, x: at[i][0], y: at[i][1], hop: nd.hop + 1, parent: id, expanded: false, limit: HGX.LIMIT, fresh: !atCenter, placed: atCenter }));
+    for (const n of shown) {
+      const k = edgeKey(id, n.key);
+      if (!HG.edges.has(k)) HG.edges.set(k, { id: k, source: id, target: n.key, from: id, convs: n.convs, score: n.score, bytes: n.bytes, svcs: n.svcs, out: n.out, in: n.in, first: n.first });
+    }
+    if (more) {
+      const [x, y] = atCenter ? at[at.length - 1] : HGX.fan(nd.x, nd.y, c.x, c.y, 1, 150, false)[0];
+      const m = HG.nodes.get(mid);
+      if (m) Object.assign(m, { count: more, x, y, fx: x, fy: y });
+      else {
+        HG.nodes.set(mid, { id: mid, more: true, count: more, parent: id, x, y, hop: nd.hop + 1, fresh: !atCenter });
+        HG.edges.set(mid, { id: mid, source: id, target: mid, more: true, convs: [], score: 0, bytes: 0, svcs: [] });
+      }
+    } else if (HG.nodes.has(mid)) { HG.nodes.delete(mid); HG.edges.delete(mid); }
+    settle();
+    drawHostGraph(true);
+    hgFit();
+  }
+  // zoom out, never in, until everything with its label is on screen
+  function hgFit() {
+    const ns = Array.from(HG.nodes.values()), m = 160;
+    const x0 = d3.min(ns, (d) => d.x) - m, x1 = d3.max(ns, (d) => d.x) + m, y0 = d3.min(ns, (d) => d.y) - m, y1 = d3.max(ns, (d) => d.y) + m;
+    const W = +hgSvg.attr('width'), H = +hgSvg.attr('height');
+    const k = Math.min(1, W / (x1 - x0), H / (y1 - y0));
+    const tx = W / 2 - k * (x0 + x1) / 2, ty = H / 2 - k * (y0 + y1) / 2;
+    hgSvg.transition('fit').duration(420).call(hgZoom.transform, d3.zoomIdentity.translate(k < 1 ? tx : 0, k < 1 ? ty : 0).scale(k));
+  }
+  // Lays out only what's new: everything already on screen stays pinned. A fixed number of steps, run at once and
+  // only over the new nodes, so even a host with hundreds of neighbours can't keep the page busy.
+  function settle() {
+    const nodes = Array.from(HG.nodes.values()), links = Array.from(HG.edges.values());
+    for (const n of nodes) if (!n.fresh) { n.fx = n.x; n.fy = n.y; }
+    if (!nodes.some((n) => n.fresh)) return;
+    const sim = d3.forceSimulation(nodes)
+      .force('link', d3.forceLink(links).id((d) => d.id).distance((l) => (l.more ? 60 : (l.target.hop || 1) > 1 ? 95 : 170)).strength(0.25))
+      .force('charge', d3.forceManyBody().strength(-260).distanceMax(400))
+      .force('collide', d3.forceCollide(24))
+      .stop();
+    for (let i = 0; i < 160; i++) sim.tick();
+    for (const n of nodes) { n.fresh = false; n.fx = n.x; n.fy = n.y; n.vx = n.vy = 0; }
+    for (const l of links) { l.source = l.source.id || l.source; l.target = l.target.id || l.target; }
+  }
+
+  function nodeBand(n) {
+    if (n.more) return 'more';
+    let sc = 0;
+    for (const e of HG.edges.values()) if (!e.more && (e.source === n.id || e.target === n.id)) sc = Math.max(sc, e.score);
+    return HGX.band(sc);
+  }
+  function hgShown(e) { return e.more || e.convs.some((c) => c.first <= HG.t && c.last >= HG.t0); }
+  function drawHostGraph(anim) {
+    if (!HG.on) return;
+    const t = hgSvg.transition('draw').duration(anim ? 420 : 0);
+    const edges = Array.from(HG.edges.values()), nodes = Array.from(HG.nodes.values());
+    const maxB = d3.max(edges, (e) => e.bytes) || 1;
+    const P = (id) => HG.nodes.get(id);
+    const live = new Set([HG.center]);
+    for (const e of edges) if (!e.more && hgShown(e)) { live.add(e.source); live.add(e.target); }
+    const sel = S.sel || {};
+    const es = hgEdges.selectAll('line').data(edges, (d) => d.id).join(
+      (en) => en.append('line').attr('x1', (d) => P(d.source).x).attr('y1', (d) => P(d.source).y).attr('x2', (d) => P(d.source).x).attr('y2', (d) => P(d.source).y),
+    )
+      .attr('class', (d) => 'hge ' + (d.more ? 'more' : HGX.band(d.score)) + (sel.type === 'hedge' && sel.key === d.id ? ' on' : ''))
+      .classed('off', (d) => d.more ? !live.has(d.source) : !hgShown(d))
+      .attr('stroke-width', (d) => d.more ? 1 : HGX.width(d.bytes, maxB) + (d.score >= HGX.HIGH ? 1.5 : 0))
+      .on('mouseenter', (e, d) => { if (!d.more) { tip.innerHTML = hgEdgeTip(d); tip.classList.add('on'); placeTip(e); } })
+      .on('mousemove', moveTip).on('mouseleave', hideTip)
+      .on('click', (e, d) => { e.stopPropagation(); if (d.more) return; select({ type: 'hedge', key: d.id }); drawHostGraph(); });
+    // the worst on top
+    es.sort((a, b) => (a.score || 0) - (b.score || 0));
+    es.transition(t).attr('x1', (d) => P(d.source).x).attr('y1', (d) => P(d.source).y).attr('x2', (d) => P(d.target).x).attr('y2', (d) => P(d.target).y);
+    const busy = edges.filter((e) => !e.more && hgShown(e)).length > 30;   // once it's crowded, only the ones that score keep their labels
+    hgLabels.selectAll('text').data(edges.filter((e) => !e.more), (d) => d.id).join('text')
+      .attr('class', (d) => 'hgl ' + HGX.band(d.score))
+      .classed('off', (d) => !hgShown(d) || (busy && d.score <= 0))
+      .text((d) => HGX.label(d.svcs))
+      .transition(t).attr('x', (d) => P(d.source).x * 0.4 + P(d.target).x * 0.6).attr('y', (d) => P(d.source).y * 0.4 + P(d.target).y * 0.6 - 3);
+    const ns = hgNodes.selectAll('g.hgn').data(nodes, (d) => d.id).join((en) => {
+      const g = en.append('g').attr('transform', (d) => { const p = P(d.parent) || d; return 'translate(' + p.x + ',' + p.y + ')'; });
+      g.append('circle'); g.append('text');
+      return g;
+    })
+      .attr('class', (d) => 'hgn ' + nodeBand(d) + (d.id === HG.center ? ' center' : '') + (d.expanded ? ' open' : '') + (sel.type === 'hnode' && sel.key === d.id ? ' on' : ''))
+      .classed('off', (d) => d.more ? !live.has(d.parent) : !live.has(d.id))
+      .on('mouseenter', (e, d) => { tip.innerHTML = hgNodeTip(d); tip.classList.add('on'); placeTip(e); })
+      .on('mousemove', moveTip).on('mouseleave', hideTip)
+      .on('click', (e, d) => {
+        e.stopPropagation(); hideTip();
+        if (d.more) { const p = P(d.parent); p.limit += HGX.LIMIT; expandHost(d.parent); return; }
+        if (!d.expanded) expandHost(d.id);
+        select({ type: 'hnode', key: d.id });
+        drawHostGraph();
+      });
+    ns.select('circle').attr('r', (d) => d.id === HG.center ? 12 : d.more ? 9 : d.expanded ? 9 : 7);
+    // labels point away from the middle, along the spoke, so a full ring's labels don't run into each other
+    const cx = P(HG.center).x, cy = P(HG.center).y, left = (d) => d.id !== HG.center && d.x < cx - 1;
+    const turn = (d) => { if (d.id === HG.center) return 0; const a = Math.atan2(d.y - cy, d.x - cx) * 180 / Math.PI; return left(d) ? a + 180 : a; };
+    ns.select('text').attr('x', (d) => d.id === HG.center ? 16 : left(d) ? -12 : 12).attr('text-anchor', (d) => left(d) ? 'end' : 'start').attr('dy', '0.35em')
+      .attr('transform', (d) => 'rotate(' + turn(d).toFixed(1) + ')')
+      .text((d) => d.more ? fmtInt(d.count) + ' more' : hgName(d.id));
+    ns.transition(t).attr('transform', (d) => 'translate(' + d.x + ',' + d.y + ')');
+    ns.call(hgDrag);
+    $('#hgclock').textContent = (HG.t >= HG.t1 ? 'all, to ' : 'started by ') + fmtClock(new Date(HG.t * 1000));
+    const n = nodes.filter((x) => !x.more && x.id !== HG.center && live.has(x.id)).length;
+    $('#hgcount').textContent = fmtInt(n) + (n === 1 ? ' host' : ' hosts');
+  }
+  const hgDrag = d3.drag().filter((e) => !e.button)
+    .on('drag', function (e, d) { d.x = d.fx = e.x; d.y = d.fy = e.y; drawHostGraph(); });
+  function hgEdgeTip(d) {
+    const other = d.from === d.source ? d.target : d.source;
+    const dir = d.out && d.in ? '⇄' : d.out ? '→' : '←';
+    return '<div class="t">' + esc(hgName(d.from)) + ' ' + dir + ' ' + esc(hgName(other)) + '</div>' +
+      '<div class="r"><span>Services</span><b>' + esc(d.svcs.slice(0, 4).join(', ') + (d.svcs.length > 4 ? ' …' : '')) + '</b></div>' +
+      '<div class="r"><span>Score</span><b>' + d.score + '</b></div>' +
+      '<div class="r"><span>Traffic</span><b>' + fmtBytes(d.bytes) + '</b></div>' +
+      '<div class="r"><span>Conversations</span><b>' + fmtInt(d.convs.length) + '</b></div>';
+  }
+  function hgNodeTip(d) {
+    if (d.more) return '<div class="t">' + fmtInt(d.count) + ' more hosts</div><div class="r"><span>Click for the next ' + HGX.LIMIT + '</span></div>';
+    return '<div class="t">' + esc(hgName(d.id)) + (hgName(d.id) !== d.id ? '  ' + esc(d.id) : '') + '</div>' +
+      '<div class="r"><span>' + (d.expanded ? 'Its connections are showing' : 'Click to show its connections') + '</span></div>';
+  }
+
+  // the panel for a host: its worst score, its tags across everything it did, and its conversations, worst first
+  function hostHTML(ip) {
+    const convs = HG.view.convs.filter((c) => c.c === ip || c.s === ip).sort((a, b) => hgScore(b) - hgScore(a) || b.v - a.v);
+    const tags = new Map();
+    for (const c of convs) for (const g of D.triage.get(c.key).tags) if (g.warn) tags.set(g.id, (tags.get(g.id) || 0) + 1);
+    const top = convs.length ? hgScore(convs[0]) : 0;
+    const nd = HG.nodes.get(ip) || {};
+    let h = '<h2 class="mono">' + esc(hgName(ip)) + '</h2><div class="kicker">' + (hgName(ip) !== ip ? esc(ip) + ' · ' : '') + (isMulticast(ip) ? 'multicast / broadcast' : isPrivate(ip) ? 'private' : 'public') + ' · ' + fmtInt(convs.length) + (convs.length === 1 ? ' conversation' : ' conversations') + '</div>';
+    if (top) h += '<div><span class="tag s ' + D.triage.get(convs[0].key).level + '" title="Its highest-scoring conversation">' + top + '</span>' + Array.from(tags).sort((a, b) => b[1] - a[1]).map(([id, n]) => '<span class="tag w">' + esc(id) + (n > 1 ? ' ×' + n : '') + '</span>').join('') + '</div>';
+    else h += '<p class="note">Nothing this host did scores.</p>';
+    if (isPrivate(ip) && D.macs[ip]) h += '<dl class="kv" style="margin-top:10px"><dt>MAC</dt><dd class="mono">' + esc(D.macs[ip]) + '</dd></dl>';
+    h += '<div class="acts">' + (ip !== HG.center ? '<button data-act="hg-center" data-v="' + esc(ip) + '">Put it in the middle</button>' : '') +
+      (!nd.expanded && HG.nodes.has(ip) ? '<button data-act="hg-expand" data-v="' + esc(ip) + '">Show its connections</button>' : '') +
+      '<button data-act="hg-sankey" data-v="' + esc(ip) + '">Show it in the Sankey</button></div>';
+    h += '<h3>Conversations</h3>' + convs.slice(0, 200).map((c) => convRow(c)).join('');
+    return h;
+  }
+  function edgeHTML(e) {
+    if (!e) return null;
+    if (e.convs.length === 1) return convHTML(e.convs[0]);
+    const bc = d3.sum(e.convs, (c) => c.bc), bs = d3.sum(e.convs, (c) => c.bs);
+    const other = e.from === e.source ? e.target : e.source;
+    return '<h2 class="mono" style="font-size:14px">' + esc(hgName(e.from)) + ' ⇄ ' + esc(hgName(other)) + '</h2>' +
+      '<div class="kicker">' + e.convs.length + ' conversations between these two</div>' +
+      '<div class="grid"><div class="stat"><div>Sent</div><b>' + fmtBytes(bc) + '</b></div><div class="stat"><div>Received</div><b>' + fmtBytes(bs) + '</b></div></div>' +
+      '<h3>Conversations</h3>' + e.convs.slice().sort((a, b) => hgScore(b) - hgScore(a) || b.v - a.v).slice(0, 200).map((c) => convRow(c)).join('');
+  }
+  const hgScore = (c) => D.triage.get(c.key).score;
+
+  // the graph's own time slider: connections appear as they start
+  const hgTime = $('#hgtime');
+  hgTime.addEventListener('input', () => { hgStop(); HG.t = HG.t0 + (HG.t1 - HG.t0) * hgTime.value / 1000; drawHostGraph(); });
+  function hgPlay() {
+    if (!HG.on) return;
+    HG.playing = true; $('#hgplay').textContent = '❚❚';
+    if (+hgTime.value >= 1000) hgTime.value = 0;
+    let last = 0;
+    const step = (now) => {
+      if (!HG.playing) return;
+      if (!last) last = now;
+      if (now - last > 60) {
+        hgTime.value = Math.min(1000, +hgTime.value + (now - last) / 12);   // about 12 seconds for the whole range
+        last = now;
+        HG.t = HG.t0 + (HG.t1 - HG.t0) * hgTime.value / 1000;
+        drawHostGraph();
+        if (+hgTime.value >= 1000) { hgStop(); return; }
+      }
+      HG.raf = requestAnimationFrame(step);
+    };
+    HG.raf = requestAnimationFrame(step);
+  }
+  function hgStop() { HG.playing = false; cancelAnimationFrame(HG.raf); $('#hgplay').textContent = '▶'; }
+  $('#hgplay').addEventListener('click', () => (HG.playing ? hgStop() : hgPlay()));
+  hgSvg.on('click', () => { if (S.sel && S.sel.key !== HG.center) { S.sel = { type: 'hnode', key: HG.center }; refreshDetail(); drawHostGraph(); } });
+  new ResizeObserver(() => { if (HG.on) { const b = $('#hg').getBoundingClientRect(); hgSvg.attr('width', b.width).attr('height', b.height); } }).observe($('#hgv'));
+
   // ------------------------------------------------------------ export
   function convJSON(c) {
     const fl = c.flows.map((i) => D.flows[i]);
@@ -1527,13 +1774,14 @@
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
   function svgString() {
-    render({ anim: 0, keepDetail: true });   // settle first: halfway through an animation the picture is a jumble
-    const src = $('#sk');
+    if (!HG.on) render({ anim: 0, keepDetail: true });   // settle first: halfway through an animation the picture is a jumble
+    else drawHostGraph(false);
+    const src = HG.on ? $('#hg') : $('#sk');
     const clone = src.cloneNode(true);
     const a = src.querySelectorAll('*'), b = clone.querySelectorAll('*');
     for (let i = 0; i < a.length; i++) {
       const cs = getComputedStyle(a[i]);
-      const st = ['fill', 'stroke', 'stroke-width', 'stroke-opacity', 'fill-opacity', 'opacity', 'font-family', 'font-size', 'paint-order', 'stroke-linejoin'];
+      const st = ['fill', 'stroke', 'stroke-width', 'stroke-opacity', 'fill-opacity', 'opacity', 'font-family', 'font-size', 'font-weight', 'text-anchor', 'paint-order', 'stroke-linejoin', 'stroke-dasharray', 'display'];
       b[i].setAttribute('style', st.map((p) => p + ':' + cs.getPropertyValue(p)).join(';'));
     }
     clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
@@ -1543,7 +1791,7 @@
     return new XMLSerializer().serializeToString(clone);
   }
   async function pngBlob() {   // twice the size on screen, so it stays sharp in a report
-    const box = $('#sk').getBoundingClientRect();
+    const box = (HG.on ? $('#hg') : $('#sk')).getBoundingClientRect();
     const img = new Image();
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgString());
     await img.decode();
@@ -1562,7 +1810,9 @@
   pop.addEventListener('click', async (e) => {
     const x = e.target.dataset.x;
     if (!x || !D) return;
-    const base = D.name.replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '_');
+    let base = D.name.replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '_');
+    if (HG.on && !['png', 'svg', 'copypng', 'copysvg'].includes(x)) { toast('In the host graph, export the picture: PNG or SVG'); return; }
+    if (HG.on) base += '-' + HG.center.replace(/[^\w.-]+/g, '_');
     if (x === 'json') download(base + '.strayflow.json', 'application/json', JSON.stringify(viewJSON(), null, 2));
     if (x === 'svg') download(base + '.svg', 'image/svg+xml', svgString());
     if (x === 'link') copyText(viewLink(), S.query ? 'Link copied. It includes your filter text' : 'Link copied');
@@ -1605,8 +1855,9 @@
   document.addEventListener('keydown', (e) => {
     if (e.target === qEl) return;
     if (e.key === '/') { e.preventDefault(); qEl.focus(); }
+    if (e.key === 'Escape' && HG.on) { if (S.sel && S.sel.key !== HG.center) { S.sel = { type: 'hnode', key: HG.center }; refreshDetail(); drawHostGraph(); } else closeHostGraph(); return; }
     if (e.key === 'Escape') { S.sel = null; applyFocus(); refreshDetail(); detail.classList.remove('open'); }
-    if (e.key === ' ' && e.target === document.body) { e.preventDefault(); S.playing ? stopPlay() : startPlay(); }
+    if (e.key === ' ' && e.target === document.body) { e.preventDefault(); if (HG.on) { HG.playing ? hgStop() : hgPlay(); } else S.playing ? stopPlay() : startPlay(); }
   });
   chartEl.addEventListener('click', () => { if (S.sel) { S.sel = null; applyFocus(); refreshDetail(); } });
   detail.addEventListener('click', (e) => { if (window.innerWidth <= 860 && e.target === detail) detail.classList.toggle('open'); });
