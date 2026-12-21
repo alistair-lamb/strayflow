@@ -47,7 +47,9 @@
     }
     if (e.key === ' ' && e.target === document.body) { e.preventDefault(); S.playing ? stopPlay() : startPlay(); }
   });
-  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('button'); if (b && e.detail > 0 && b === document.activeElement) b.blur(); });
+  // a button clicked with the mouse doesn't keep the focus, so Space still plays (Tab and Enter work as always; dialogs
+  // and menus keep theirs, for Esc)
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('button'); if (b && e.detail > 0 && b === document.activeElement && !b.closest('.ov, .pop')) b.blur(); });
   chartEl.addEventListener('click', () => { if (S.sel) { S.sel = null; applyFocus(); refreshDetail(); } });
   // working the diagram takes the keyboard back from the filter box, so Esc and the arrow keys reach it
   chartEl.addEventListener('pointerdown', () => { if (document.activeElement === qEl) qEl.blur(); });

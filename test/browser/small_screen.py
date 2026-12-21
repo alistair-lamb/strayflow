@@ -43,6 +43,14 @@ with sync_playwright() as p:
     check(page.inner_text('#tz') != z, 'Enter on a button reached by Tab still presses it')
     page.click('#tz'); settle(page, 0.3)
 
+    # a dialog keeps the focus after a click, so Esc still closes it
+    page.click('#exportBtn'); settle(page, 0.3); page.click('#exportPop [data-x=hunt]'); settle(page, 0.5)
+    check(page.is_visible('#huntOv'), 'the hunt dialog opens')
+    page.click('#huntOv [data-h=copy]'); settle(page, 0.3)
+    check(page.evaluate("() => document.querySelector('#huntOv').contains(document.activeElement)"), 'clicking Copy in it keeps the focus in the dialog')
+    page.keyboard.press('Escape'); settle(page, 0.3)
+    check(not page.is_visible('#huntOv'), 'and Esc closes it')
+
     check(not errs, 'no page errors ' + '; '.join(errs))
     b.close()
 finish()
