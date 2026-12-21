@@ -135,6 +135,14 @@ main{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min
 #sk.focus .nd.hot .lbl{opacity:1!important}
 #sk .nd .lbl.hide{opacity:0}
 #sk.focus .nd.hot .lbl.hide{opacity:1}
+#pager{display:flex;align-items:center;justify-content:center;gap:10px;height:38px;font-size:12.5px;color:var(--muted)}
+#pager[hidden]{display:none}
+#pager b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+#pager span{font-variant-numeric:tabular-nums}
+#pager #pprev,#pager #pnext{width:30px;height:28px;border-radius:7px;border:1px solid var(--line);background:var(--raise);font-size:17px;line-height:1;color:var(--ink)}
+#pager #pprev:hover:not(:disabled),#pager #pnext:hover:not(:disabled){border-color:var(--accent)}
+#pager button:disabled{opacity:.35;cursor:default}
+#pager .chip{margin-right:8px}
 #empty{position:absolute;inset:30px 0 0;display:none;place-items:center;text-align:center;color:var(--muted);padding:24px}
 #empty.on{display:grid}
 #empty b{display:block;color:var(--ink);font-size:16px;margin-bottom:4px}
@@ -148,6 +156,7 @@ main{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min
   <section id="chart" aria-label="Traffic Sankey diagram">
     <div id="cols"></div>
     <svg id="sk" role="img" aria-label="Sankey diagram of source hosts to services to destinations"></svg>
+    <nav id="pager" aria-label="Diagram pages" hidden></nav>
     <div id="empty"><div><b>No conversations match</b>Loosen the filter or widen the time window.</div></div>
   </section>
 
@@ -278,6 +287,7 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
 <!--TRIAGE-->
 <!--EXCLUDE-->
 <!--VIEWLINK-->
+<!--PAGER-->
 </script>
 <script id="list-dyndns" type="text/plain">
 <!--DYNDNS-->

@@ -45,7 +45,7 @@
 
   // ------------------------------------------------------------ state
   let D = null;
-  const S = { metric: 'bytes', scale: 'sqrt', colorBy: 'src', query: '', win: null, extra: { s: 0, v: 0, d: 0 }, sel: null, hover: null, playing: false, hideGroup: false, hideList: false };
+  const S = { metric: 'bytes', scale: 'sqrt', colorBy: 'src', query: '', win: null, page: 0, expanded: new Set(), focusSrc: null, cap: 0, anchor: null, sel: null, hover: null, playing: false, hideGroup: false, hideList: false };
   const LISTS = { builtin: null, own: null, ownName: '', owners: StrayflowExclude.parseList($('#list-networks').textContent) };   // what "Hide popular sites" works from
   const INTEL = { builtin: null, own: null, ownName: '' };   // certificates, addresses and names known to be malicious
   let VIEW = null;  // last computed view: { convs, convMap, graph, mask }
@@ -162,7 +162,7 @@
     D.sugg.sni = D.sugg.host;
     D.sugg.port = D.sugg.dport;
     applyLists();
-    S.win = null; S.sel = null; S.extra = { s: 0, v: 0, d: 0 };
+    S.win = null; S.sel = null; S.focusSrc = null; resetPages();
     // one source host means every band would share a colour: colour by service instead
     S.colorBy = new Set(flows.map((f) => f.c)).size <= 1 ? 'svc' : 'src';
     setChoice('colorBy', S.colorBy);
@@ -265,7 +265,7 @@
   const judge = (flows, names, meta) => StrayflowTriage.analyze(flows, { names, dnsSeen: meta.dnsSeen, dynDns: DYN_DNS, popular: LISTS.builtin && LISTS.builtin.domains, intel: [INTEL.own, INTEL.builtin].filter(Boolean) });
   function refreshLists() {
     applyLists();
-    S.extra = { s: 0, v: 0, d: 0 };
+    resetPages();
     if (D) render({ timeline: true });
   }
 
@@ -431,7 +431,7 @@
     $('#qbox').title = Q.errors.join('\n');
     const flows = D.flows;
     const mask = new Uint8Array(flows.length);
-    for (let i = 0; i < flows.length; i++) mask[i] = (S.hideGroup && flows[i].grp) || (S.hideList && flows[i].listed) ? 0 : (Q.empty || Q.flow(flows[i])) ? 1 : 0;
+    for (let i = 0; i < flows.length; i++) mask[i] = (S.hideGroup && flows[i].grp) || (S.hideList && flows[i].listed) || (S.focusSrc && flows[i].c !== S.focusSrc) ? 0 : (Q.empty || Q.flow(flows[i])) ? 1 : 0;
 
     let W = null;
     if (S.win) {
@@ -481,45 +481,68 @@
     return (v) => v;
   }
 
+  const COLS = [
+    { k: 's', key: (c) => c.c },
+    { k: 'v', key: (c) => c.svc },
+    { k: 'd', key: (c) => c.s },
+  ];
+  const scoreOf = (c) => D.triage.get(c.key).score;
+  const OTHER_OF = { s: 'sources', v: 'services', d: 'destinations' };
+
+  // Everything on one screen, the way small captures have always looked: each column's top N, the rest folded into Other.
+  // If anything has to be folded, the chart goes to pages instead (see render).
   function buildGraph(view, H, trim) {
     const auto = Math.max(5, Math.floor(H / 21));
-    const cols = [
-      { k: 's', key: (c) => c.c },
-      { k: 'v', key: (c) => c.svc },
-      { k: 'd', key: (c) => c.s },
-    ];
     const keep = {};
     const counts = {};
-    for (const col of cols) {
+    for (const col of COLS) {
       const tot = new Map();
       for (const c of view.convs) tot.set(col.key(c), (tot.get(col.key(c)) || 0) + c.v);
       const ranked = Array.from(tot).sort((a, b) => b[1] - a[1]);
-      let lim = auto + S.extra[col.k];
+      let lim = auto;
       if (ranked.length <= lim + 1) lim = ranked.length;
       if (trim && trim[col.k]) lim = Math.max(1, lim - trim[col.k]);   // labels didn't fit: fold the smallest into Other
       keep[col.k] = new Set(ranked.slice(0, lim).map((r) => r[0]));
       counts[col.k] = { all: ranked.length, shown: Math.min(lim, ranked.length), other: ranked.length - lim };
     }
+    return assemble(view.convs, keep, counts, 900);
+  }
+
+  // One page: all of its sources, services and destinations, unless a single destination has more of them than fit.
+  function buildPage(page, cap) {
+    const keep = {}, counts = {};
+    for (const col of COLS) {
+      const k = page.fold ? StrayflowPager.keepTop(page.convs, cap, col.key, scoreOf) : null;
+      const all = new Set(page.convs.map(col.key)).size;
+      keep[col.k] = k;
+      counts[col.k] = { all, shown: k ? k.size : all, other: k ? all - k.size : 0 };
+    }
+    return assemble(page.convs, keep, counts, 6000);
+  }
+
+  // keep[col]: the keys that get their own node, or null for all of them. The rest share that column's Other node.
+  function assemble(convs, keep, counts, maxPaths) {
     const sc = scaleFn();
     const paths = new Map();
-    for (const c of view.convs) {
-      const ids = cols.map((col) => { const k = col.key(c); return col.k + ':' + (keep[col.k].has(k) ? k : '*'); });
+    for (const c of convs) {
+      const ids = COLS.map((col) => { const k = col.key(c); return col.k + ':' + (!keep[col.k] || keep[col.k].has(k) ? k : '*'); });
       const pk = ids.join('>');
       let p = paths.get(pk);
-      if (!p) { p = { key: pk, ids, v: 0, convs: [] }; paths.set(pk, p); }
+      if (!p) { p = { key: pk, ids, v: 0, convs: [], score: 0 }; paths.set(pk, p); }
       p.v += c.v;
       p.convs.push(c);
+      p.score = Math.max(p.score, scoreOf(c));
     }
     // guard against pathological fan-out
     let plist = Array.from(paths.values()).sort((a, b) => b.v - a.v);
-    if (plist.length > 900) plist = plist.slice(0, 900);
+    if (plist.length > maxPaths) plist = plist.slice(0, maxPaths);
     const nodes = new Map();
     const node = (id) => {
       let nd = nodes.get(id);
       if (!nd) {
         const col = id[0], key = id.slice(2);
         const other = key === '*';
-        nd = { id, col, key, other, raw: 0, paths: [], convN: 0 };
+        nd = { id, col, key, other, raw: 0, paths: [], convN: 0, score: 0 };
         if (other) nd.count = counts[col].other;
         nodes.set(id, nd);
       }
@@ -530,7 +553,7 @@
       const [a, b, z] = p.ids.map(node);
       const w = sc(p.v);
       a.raw += p.v; b.raw += p.v; z.raw += p.v;
-      for (const nd of [a, b, z]) { nd.paths.push(p.key); nd.convN += p.convs.length; }
+      for (const nd of [a, b, z]) { nd.paths.push(p.key); nd.convN += p.convs.length; nd.score = Math.max(nd.score, p.score); }
       p.color = S.colorBy === 'src' ? (a.other ? 0 : D.colSrc.get(a.key) || 0) : (b.other ? 0 : D.colSvc.get(b.key) || 0);
       links.push({ key: p.key + '#1', path: p, source: a.id, target: b.id, value: w });
       links.push({ key: p.key + '#2', path: p, source: b.id, target: z.id, value: w });
@@ -547,7 +570,7 @@
 
   function nodeLabel(nd) {
     const narrow = chartEl.clientWidth < 760;
-    if (nd.other) return { main: 'Other (' + nd.count + ')', sub: '' };
+    if (nd.other) return { main: fmtInt(nd.count) + ' other ' + OTHER_OF[nd.col], sub: '' };
     if (nd.col === 's') return { main: nd.key, sub: '', mono: true };
     if (nd.col === 'v') {
       const p = parseInt(nd.key, 10);
@@ -610,18 +633,10 @@
     return { moved: false, short };
   }
 
-  function render(opt) {
-    if (!D) return;
-    opt = opt || {};
-    const anim = opt.anim == null ? 450 : opt.anim;
-    const view = computeView();
-    const W = chartEl.clientWidth;
-    const baseH = chartEl.clientHeight - 30;
-    const H0 = Math.max(220, baseH - 16);
-    // a column expanded past the screen grows the chart; the section scrolls
-    const maxCol = Math.max(...['s', 'v', 'd'].map((k) => S.extra[k]));
-    const H = maxCol ? Math.max(H0, H0 + maxCol * 18) : H0;
-    const padX = 14;
+  // Lays the graph out in W x H. Paged layouts keep a label's height between nodes, so labels never collide and
+  // nothing needs folding; the one-screen layout folds its smallest nodes into Other when labels don't fit.
+  const PAD_X = 14, PAGER_H = 38;
+  function layoutGraph(build, W, H, paged) {
     // label gutters: source labels sit left of their nodes, destination labels right of theirs, clear of the bands
     const narrowW = W < 760;
     const capL = Math.max(60, W * (narrowW ? 0.24 : 0.17)), capR = Math.max(80, W * (narrowW ? 0.3 : 0.3));
@@ -629,23 +644,24 @@
     const trim = { s: 0, v: 0, d: 0 };
     let g, gutL, gutR, Hs;
     for (let pass = 0; ; pass++) {
-      g = buildGraph(view, H0, trim);
+      g = build(trim);
       let needL = 0, needR = 0;
       for (const nd of g.nodes) {
         if (nd.col === 's') { nd.L = fitLabel(nodeLabel(nd), capL); needL = Math.max(needL, labelW(nd.L)); }
         else if (nd.col === 'd') { nd.L = fitLabel(nodeLabel(nd), capR); needR = Math.max(needR, labelW(nd.L)); }
         else nd.L = nodeLabel(nd);
       }
-      gutL = padX + Math.ceil(needL) + 8; gutR = padX + Math.ceil(needR) + 8;
+      gutL = PAD_X + Math.ceil(needL) + 8; gutR = PAD_X + Math.ceil(needR) + 8;
       const maxNodes = Math.max(1, ...['s', 'v', 'd'].map((k) => g.nodes.filter((n) => n.col === k).length));
-      const pad = Math.max(2, Math.min(14, (H * 0.35) / maxNodes));
+      const pad = paged ? StrayflowPager.GAP : Math.max(2, Math.min(14, (H * 0.35) / maxNodes));
       Hs = Math.min(H, 110 + maxNodes * 64);   // a handful of nodes shouldn't become giant slabs
       const sk = d3.sankey()
         .nodeId((d) => d.id)
         .nodeAlign(d3.sankeyJustify)
         .nodeWidth(9)
         .nodePadding(pad)
-        .nodeSort((a, b) => (a.other - b.other) || (b.value - a.value))
+        // pages put the highest scores at the top of each column
+        .nodeSort(paged ? (a, b) => (a.other - b.other) || (b.score - a.score) || (b.value - a.value) : (a, b) => (a.other - b.other) || (b.value - a.value))
         .extent([[gutL, 6], [W - gutR, Hs]]);
       if (!g.links.length) break;
       sk({ nodes: g.nodes, links: g.links });
@@ -654,16 +670,55 @@
       for (const col of ['s', 'v', 'd']) {
         const r = spreadColumn(g.nodes.filter((n) => n.col === col), 6, Hs, H, pad);
         moved = r.moved || moved;
-        if (r.short > 0 && g.counts[col].shown > 1 && pass < 8) { trim[col] += Math.ceil(r.short / LABEL_GAP); again = true; }
+        if (!paged && r.short > 0 && g.counts[col].shown > 1 && pass < 8) { trim[col] += Math.ceil(r.short / LABEL_GAP); again = true; }
       }
       if (again) continue;
       if (moved) sk.update({ nodes: g.nodes, links: g.links });
       break;
     }
-    VIEW = { ...view, graph: g };
+    return { g, gutL, gutR, Hs };
+  }
+
+  function resetPages() { S.page = 0; S.expanded = new Set(); }
+
+  function render(opt) {
+    if (!D) return;
+    opt = opt || {};
+    const anim = opt.anim == null ? 450 : opt.anim;
+    const view = computeView();
+    const W = chartEl.clientWidth;
+    const baseH = chartEl.clientHeight - 30;
+    const H0 = Math.max(220, baseH - 16);
+    const padX = PAD_X;
+    // One screen if everything fits the way it always has. Otherwise pages, each a share of the destinations with
+    // every source and service that feeds them, worst first. The pager bar takes some height, so measure twice.
+    const oneScreen = (h) => layoutGraph((trim) => buildGraph(view, h, trim), W, h, false);
+    const opts = { scoreOf, expanded: S.expanded };
+    const quick = buildGraph(view, H0);   // already folding before any layout: no need to lay it out
+    let H = H0, L = quick.nodes.some((n) => n.other) ? { g: quick } : oneScreen(H0), pages = null, cap = 0;
+    if (L.g.nodes.some((n) => n.other)) { cap = StrayflowPager.capacity(H0); pages = StrayflowPager.paginate(view.convs, cap, opts); }
+    const bar = !!S.focusSrc || (pages && pages.length > 1);
+    if (bar) {
+      H = Math.max(200, H0 - PAGER_H);
+      if (!pages) { L = oneScreen(H); if (L.g.nodes.some((n) => n.other)) pages = []; }
+      if (pages) { cap = StrayflowPager.capacity(H); pages = StrayflowPager.paginate(view.convs, cap, opts); }
+    }
+    if (pages && pages.length) {
+      // after a resize, stay with the destinations that were on screen
+      const resized = S.anchor && S.cap && S.cap !== cap;
+      if (resized) { const i = pages.findIndex((p) => p.dests.includes(S.anchor)); if (i >= 0) S.page = i; }
+      S.page = Math.max(0, Math.min(S.page, pages.length - 1));
+      const page = pages[S.page];
+      S.cap = cap;
+      if (!resized) S.anchor = page.dests[0];
+      L = layoutGraph(() => buildPage(page, cap), W, H, true);
+    } else { pages = null; S.page = 0; S.cap = 0; S.anchor = null; }
+    const { g, gutL, gutR } = L;
+    VIEW = { ...view, graph: g, pages, paged: !!pages };
 
     svg.attr('width', W).attr('height', H + 16);
     $('#empty').classList.toggle('on', g.links.length === 0);
+    renderPager(bar, view);
 
     // column x positions for headers
     const colX = { s: padX, v: null, d: W - padX };
@@ -676,7 +731,9 @@
       ['Service', c.v, colX.v != null ? 'left:' + colX.v + 'px' : 'left:50%'],
       ['Destination', c.d, 'right:' + padX + 'px'],
     ];
-    $('#cols').innerHTML = g.links.length ? hdr.map(([t, n, pos]) => '<div style="' + pos + '">' + t + ' <span>' + (n ? n.all : 0) + '</span></div>').join('') : '';
+    const inView = VIEW.paged ? Object.fromEntries(COLS.map((col) => [col.k, new Set(view.convs.map(col.key)).size])) : null;
+    hdr.forEach((h, i) => { h[3] = inView && inView[COLS[i].k] > (h[1] ? h[1].all : 0) ? ' of ' + fmtInt(inView[COLS[i].k]) : ''; });
+    $('#cols').innerHTML = g.links.length ? hdr.map(([t, n, pos, of]) => '<div style="' + pos + '">' + t + ' <span>' + fmtInt(n ? n.all : 0) + of + '</span></div>').join('') : '';
 
     const t = svg.transition().duration(anim).ease(d3.easeCubicOut);
     const linkPath = d3.sankeyLinkHorizontal();
@@ -750,7 +807,8 @@
       .on('mouseleave', () => { S.hover = null; applyFocus(); hideTip(); })
       .on('click', (e, d) => {
         e.stopPropagation();
-        if (d.other) { S.extra[d.col] += 20; render(); return; }
+        if (d.other) { spreadPage(); return; }
+        if (d.col === 's') { focusSource(d.key); return; }
         select({ type: 'node', key: d.id });
       });
 
@@ -760,6 +818,72 @@
     if (opt.timeline) drawTimeline(view);
     renderSub(view);
     if (!opt.keepDetail) refreshDetail();
+  }
+
+  // ------------------------------------------------------------ pages
+  const pagerEl = $('#pager');
+  function renderPager(bar, view) {
+    pagerEl.hidden = !bar;
+    if (!bar) { pagerEl.innerHTML = ''; return; }
+    let h = '';
+    if (S.focusSrc) h += '<button class="chip" id="pfocus" aria-pressed="true" title="Show every source again (Esc)">Only ' + esc(S.focusSrc) + ' ✕</button>';
+    const P = VIEW.pages;
+    if (P && P.length > 1) {
+      const page = P[S.page];
+      const before = new Set();
+      for (let i = 0; i < S.page; i++) for (const k of P[i].dests) before.add(k);
+      const all = new Set(view.convs.map((c) => c.s)).size;
+      const what = page.parts ? 'part ' + page.part + ' of ' + page.parts + ' of one destination\'s ' + fmtInt(new Set(P.filter((p) => p.dests[0] === page.dests[0]).flatMap((p) => p.convs.map((c) => c.c))).size) + ' sources'
+        : page.dests.length === 1 ? 'destination ' + fmtInt(before.size + 1) + ' of ' + fmtInt(all)
+          : 'destinations ' + fmtInt(before.size + 1) + '–' + fmtInt(before.size + page.dests.length) + ' of ' + fmtInt(all);
+      h += '<button id="pprev" title="Previous page (←)" aria-label="Previous page"' + (S.page ? '' : ' disabled') + '>‹</button>' +
+        '<b>Page ' + fmtInt(S.page + 1) + ' of ' + fmtInt(P.length) + '</b>' +
+        '<button id="pnext" title="Next page (→)" aria-label="Next page"' + (S.page < P.length - 1 ? '' : ' disabled') + '>›</button>' +
+        '<span>' + what + (S.page === 0 ? ', highest scores first' : '') + '</span>';
+    }
+    pagerEl.innerHTML = h;
+  }
+  pagerEl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (e.target.closest('#pprev')) turnPage(-1);
+    else if (e.target.closest('#pnext')) turnPage(1);
+    else if (e.target.closest('#pfocus')) clearFocus();
+  });
+  function turnPage(dir) {
+    if (!VIEW || !VIEW.pages) return;
+    const next = S.page + dir;
+    if (next < 0 || next >= VIEW.pages.length) return;
+    S.page = next;
+    S.hover = null; hideTip();
+    render({ anim: 300 });
+  }
+  // a destination with too many sources for one page: spread it over as many pages as it takes
+  function spreadPage() {
+    const page = VIEW && VIEW.pages && VIEW.pages[S.page];
+    if (!page || !page.fold) return;
+    S.expanded.add(page.dests[0]);
+    S.hover = null; hideTip();
+    render();
+    const n = VIEW.pages.filter((p) => p.dests[0] === page.dests[0] && p.parts).length;
+    if (n > 1) toast('Spread over ' + n + ' pages');
+  }
+  // click a source: show only its traffic, paged the same way; click it again, or Esc, for everything
+  function focusSource(ip) {
+    if (S.focusSrc === ip) { clearFocus(); return; }
+    S.focusSrc = ip;
+    resetPages();
+    S.hover = null; hideTip();
+    S.sel = { type: 'node', key: 's:' + ip };
+    detail.classList.add('open');
+    render({ timeline: true });
+  }
+  function clearFocus() {
+    if (!S.focusSrc) return;
+    const was = S.focusSrc;
+    S.focusSrc = null;
+    resetPages();
+    if (S.sel && S.sel.type === 'node' && S.sel.key === 's:' + was) S.sel = null;
+    render({ timeline: true });
   }
 
   function selectionAlive() {
@@ -847,7 +971,7 @@
   }
   function showNodeTip(e, nd) {
     const L = nodeLabel(nd);
-    const title = nd.other ? 'Other: ' + nd.count + ' more, click to expand' : (nd.col === 'd' && D.names[nd.key] ? D.names[nd.key].join(', ') + '  ' + nd.key : nd.key + (L.sub ? ' ' + L.sub : ''));
+    const title = nd.other ? fmtInt(nd.count) + ' other ' + OTHER_OF[nd.col] + ' of this destination. Click to spread it over more pages' : nd.col === 's' && !VIEW.paged && !S.focusSrc ? nd.key + ' · click to show only this source' : (nd.col === 'd' && D.names[nd.key] ? D.names[nd.key].join(', ') + '  ' + nd.key : nd.key + (L.sub ? ' ' + L.sub : ''));
     tip.innerHTML = '<div class="t">' + esc(title) + '</div>' +
       '<div class="r"><span>' + esc({ bytes: 'Bytes', sent: 'Sent', recv: 'Received', packets: 'Packets', sessions: 'Sessions' }[S.metric]) + '</span><b>' + fmtMetric(nd.raw) + '</b></div>' +
       '<div class="r"><span>Conversations</span><b>' + fmtInt(nd.convN) + '</b></div>';
@@ -1043,6 +1167,10 @@
   const detail = $('#detail');
   function select(sel) {
     S.sel = sel;
+    if (sel.type === 'conv' && VIEW && VIEW.pages) {
+      const i = StrayflowPager.pageOf(VIEW.pages, VIEW.convMap.get(sel.key));
+      if (i >= 0 && i !== S.page) { S.page = i; detail.classList.add('open'); render({ anim: 300 }); return; }
+    }
     applyFocus();
     refreshDetail();
     detail.classList.add('open');
@@ -1069,7 +1197,7 @@
     const bc = d3.sum(v.convs, (c) => c.bc), bs = d3.sum(v.convs, (c) => c.bs);
     const hosts = new Set(v.convs.map((c) => c.c)).size;
     let h = '<h2>' + (S.win ? 'Time window' : 'Capture overview') + '</h2>' +
-      '<div class="kicker">' + (S.query ? 'Filtered: <code>' + esc(S.query) + '</code>' : 'All traffic') + (S.win ? ' · ' + fmtClock(new Date(S.win[0] * 1000)) + '–' + fmtClock(new Date(S.win[1] * 1000)) : '') + '</div>' +
+      '<div class="kicker">' + (S.query ? 'Filtered: <code>' + esc(S.query) + '</code>' : S.focusSrc ? 'Traffic' : 'All traffic') + (S.focusSrc ? ' from <code>' + esc(S.focusSrc) + '</code> only' : '') + (S.win ? ' · ' + fmtClock(new Date(S.win[0] * 1000)) + '–' + fmtClock(new Date(S.win[1] * 1000)) : '') + '</div>' +
       '<div class="grid">' +
       '<div class="stat"><div>Sent by sources</div><b>' + fmtBytes(bc) + '</b></div>' +
       '<div class="stat"><div>Received</div><b>' + fmtBytes(bs) + '</b></div>' +
@@ -1116,7 +1244,8 @@
 
   function nodeHTML(nd) {
     if (!nd) return null;
-    const convs = nd.paths.flatMap((pk) => VIEW.graph.paths.get(pk).convs).sort((a, b) => b.v - a.v);
+    const col = COLS.find((x) => x.k === nd.col);
+    const convs = (nd.other ? nd.paths.flatMap((pk) => VIEW.graph.paths.get(pk).convs) : VIEW.convs.filter((c) => col.key(c) === nd.key)).sort((a, b) => b.v - a.v);
     const bc = d3.sum(convs, (c) => c.bc), bs = d3.sum(convs, (c) => c.bs);
     const field = { s: 'src', v: 'svc', d: 'dst' }[nd.col];
     const title = nd.col === 'd' && D.names[nd.key] ? D.names[nd.key][0] : nd.key;
@@ -1233,7 +1362,8 @@
       '<h3>Threat intel</h3><p>Certificates, addresses and names are checked against a built-in list' + (INTEL.builtin ? ' from ' + INTEL.builtin.updated : '') + '. The same button takes a ThreatFox export or your own CSV. Sources: Spamhaus DROP © The Spamhaus Project, abuse.ch SSLBL, ESET, Volexity, Zscaler ThreatLabz, Cisco Talos. <a href="https://github.com/alistair-lamb/strayflow/blob/main/lists/intel-sources.md" target="_blank" rel="noopener">Details and licenses</a></p>' +
       '<h3>Try on the demo</h3>' +
       ['score>=40', 'dport:8443', 'sent>1M', 'proto:udp !dport:443', 'host:*google*', 'method:GET'].map((q) => '<p><a href="#" data-act="try" data-q="' + esc(q) + '"><code>' + esc(q) + '</code></a></p>').join('') +
-      '<h3>Clicks</h3><p>Hover a band or node to trace it. Click for details. Click an <b>Other</b> node to expand that column. Drag on the timeline to choose a time window, double-click it to clear, ▶ to replay.</p></div>';
+      '<h3>Clicks</h3><p>Hover a band or node to trace it. Click for details. Click a source to show only its traffic; click it again or press Esc to show everything. Drag on the timeline to choose a time window, double-click it to clear, ▶ to replay.</p>' +
+      '<h3>Pages</h3><p>When there is more than one screen holds, the diagram splits into pages instead of growing. Each page has a share of the destinations and every source and service that talks to them, so both ends of every band are in view. Page 1 has the highest scores. Turn pages with the arrows under the diagram, or ← and →.</p></div>';
   }
 
   detail.addEventListener('click', (e) => {
@@ -1269,7 +1399,7 @@
   subEl.addEventListener('click', (e) => {
     if (e.target.closest('#oldintel')) { updateLists(); return; }
     if (e.target.closest('#ownintel')) { INTEL.own = null; INTEL.ownName = ''; rejudge(); return; }
-    if (e.target.closest('#known')) { S.hideList = !S.hideList; S.extra = { s: 0, v: 0, d: 0 }; render({ timeline: true }); }
+    if (e.target.closest('#known')) { S.hideList = !S.hideList; resetPages(); render({ timeline: true }); }
     if (e.target.closest('#ownlist')) {
       if (!LISTS.own) {
         e.stopPropagation();
@@ -1283,14 +1413,14 @@
       LISTS.own = null; LISTS.ownName = '';
       refreshLists();
     }
-    if (e.target.closest('#bcast')) { S.hideGroup = !S.hideGroup; S.extra = { s: 0, v: 0, d: 0 }; render({ timeline: true }); }
+    if (e.target.closest('#bcast')) { S.hideGroup = !S.hideGroup; resetPages(); render({ timeline: true }); }
   });
 
   // ------------------------------------------------------------ query bar + autocomplete
   const qEl = $('#q');
   const ac = $('#ac');
   let acItems = [], acIdx = -1, qTimer = null;
-  function setQuery(q) { qEl.value = q; S.query = q; S.extra = { s: 0, v: 0, d: 0 }; render({ timeline: true }); }
+  function setQuery(q) { qEl.value = q; S.query = q; resetPages(); render({ timeline: true }); }
   function addToken(tok) {
     const cur = qEl.value.trim();
     setQuery(cur ? cur + ' ' + tok : tok);
@@ -1337,7 +1467,7 @@
   }
   function applyQuerySoon(ms) {
     clearTimeout(qTimer);
-    qTimer = setTimeout(() => { if (qEl.value !== S.query) { S.query = qEl.value; S.extra = { s: 0, v: 0, d: 0 }; render({ timeline: true }); } }, ms == null ? 350 : ms);
+    qTimer = setTimeout(() => { if (qEl.value !== S.query) { S.query = qEl.value; resetPages(); render({ timeline: true }); } }, ms == null ? 350 : ms);
   }
   qEl.addEventListener('input', () => { updateAC(); applyQuerySoon(); });
   qEl.addEventListener('click', updateAC);
@@ -1432,6 +1562,7 @@
     const win = sel ? [tl.x.invert(sel[0]).getTime() / 1000, tl.x.invert(sel[1]).getTime() / 1000] : null;
     if (win && win[1] - win[0] < 1e-3) return;
     S.win = win;
+    resetPages();
     if (e.sourceEvent && S.playing) stopPlay();
     updateWinLabel();
     cancelAnimationFrame(brushRaf);
@@ -1507,7 +1638,7 @@
     const g = VIEW.graph;
     return {
       tool: 'strayflow', version: 1, capture: { name: D.name, format: D.meta.format, packets: D.meta.packets, start: new Date(D.t0 * 1000).toISOString(), end: new Date(D.t1 * 1000).toISOString() },
-      view: { query: S.query, metric: S.metric, scale: S.scale, window: S.win ? S.win.map((x) => new Date(x * 1000).toISOString()) : null },
+      view: { query: S.query, metric: S.metric, scale: S.scale, window: S.win ? S.win.map((x) => new Date(x * 1000).toISOString()) : null, source: S.focusSrc, page: VIEW.pages ? { number: S.page + 1, of: VIEW.pages.length } : null },
       sankey: {
         nodes: g.nodes.map((n) => ({ id: n.id, column: { s: 'source', v: 'service', d: 'destination' }[n.col], label: n.other ? 'Other' : n.key, value: n.raw })),
         links: g.links.map((l) => ({ source: l.source.id, target: l.target.id, value: l.path.v })),
@@ -1540,7 +1671,21 @@
     const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
     bg.setAttribute('width', '100%'); bg.setAttribute('height', '100%'); bg.setAttribute('fill', getComputedStyle(document.body).backgroundColor);
     clone.insertBefore(bg, clone.firstChild);
+    const what = pageCaption();
+    if (what) {   // a page on its own should say it is one
+      const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      t.setAttribute('x', src.getAttribute('width') - PAD_X); t.setAttribute('y', src.getAttribute('height') - 3); t.setAttribute('text-anchor', 'end');
+      t.setAttribute('style', 'font-size:11px;font-family:' + getComputedStyle(document.documentElement).getPropertyValue('--sans') + ';fill:' + getComputedStyle(document.documentElement).getPropertyValue('--muted'));
+      t.textContent = what;
+      clone.appendChild(t);
+    }
     return new XMLSerializer().serializeToString(clone);
+  }
+  function pageCaption() {
+    const bits = [];
+    if (VIEW && VIEW.pages && VIEW.pages.length > 1) bits.push('Page ' + (S.page + 1) + ' of ' + VIEW.pages.length);
+    if (S.focusSrc) bits.push('only ' + S.focusSrc);
+    return bits.join(' · ');
   }
   async function pngBlob() {   // twice the size on screen, so it stays sharp in a report
     const box = $('#sk').getBoundingClientRect();
@@ -1605,10 +1750,15 @@
   document.addEventListener('keydown', (e) => {
     if (e.target === qEl) return;
     if (e.key === '/') { e.preventDefault(); qEl.focus(); }
-    if (e.key === 'Escape') { S.sel = null; applyFocus(); refreshDetail(); detail.classList.remove('open'); }
+    if (e.key === 'Escape') { S.sel = null; applyFocus(); refreshDetail(); detail.classList.remove('open'); clearFocus(); }
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
+      if (VIEW && VIEW.pages && VIEW.pages.length > 1) { e.preventDefault(); turnPage(e.key === 'ArrowRight' ? 1 : -1); }
+    }
     if (e.key === ' ' && e.target === document.body) { e.preventDefault(); S.playing ? stopPlay() : startPlay(); }
   });
   chartEl.addEventListener('click', () => { if (S.sel) { S.sel = null; applyFocus(); refreshDetail(); } });
+  // working the diagram takes the keyboard back from the filter box, so Esc and the arrow keys reach it
+  chartEl.addEventListener('pointerdown', () => { if (document.activeElement === qEl) qEl.blur(); });
   detail.addEventListener('click', (e) => { if (window.innerWidth <= 860 && e.target === detail) detail.classList.toggle('open'); });
 
   let roT = 0;
