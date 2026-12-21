@@ -7,7 +7,7 @@ Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-l
 import sys, os, time, json
 from playwright.sync_api import sync_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import check, finish, settle, launch, ready, q, panel, blur, typed, node, node_xy, tl_drag, brush_px  # noqa: E402
+from common import check, finish, launch, q, panel, blur, typed, tl_drag  # noqa: E402
 
 url = sys.argv[1]
 crowded = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != '-' else None

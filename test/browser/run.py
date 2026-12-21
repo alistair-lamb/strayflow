@@ -7,7 +7,7 @@ import functools, http.server, os, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-CHECKS = ['filter_panel', 'lookup_menu', 'view_state', 'time_zones', 'host_graph']
+CHECKS = ['filter_panel', 'lookup_menu', 'view_state', 'history', 'time_zones', 'small_screen', 'host_graph']
 
 def main():
     want = sys.argv[1:] or CHECKS

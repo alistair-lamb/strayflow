@@ -65,3 +65,9 @@ def tl_drag(page, a, b, steps=8, s=0.6):
 def brush_px(page):
     """The timeline selection's x and width, or None when there's no window."""
     return page.evaluate("() => { const s = document.querySelector('#tl .selection'); return s && getComputedStyle(s).display !== 'none' ? [Math.round(+s.getAttribute('x')), Math.round(+s.getAttribute('width'))] : null; }")
+
+def load(page, path, settle_s=1.5):
+    """Open a capture through the file picker and wait until it is the one shown."""
+    page.set_input_files('#file', path)
+    page.wait_for_function("(n) => document.querySelector('#sub').innerText.startsWith(n)", arg=os.path.basename(path), timeout=180000)
+    time.sleep(settle_s)

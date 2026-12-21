@@ -29,10 +29,11 @@
     const b = e.target.closest('[data-l]');
     if (!b) return;
     const v = pending || away;
+    if (away) nav.base = nav.n;   // what's behind this entry belongs to another capture
     pending = null; away = null; hideLinkBar();
     if (b.dataset.l === 'apply' && v && D) { applyLinked(v); toast('Applied the linked view'); }
     else syncURL(false);
-    nav.base = nav.n; updateBack();   // what's behind this entry belongs to another capture now
+    updateBack();
   });
   // settings first, then the filter; the page and the host graph need the diagram drawn, so they come after
   function useLink(v) {

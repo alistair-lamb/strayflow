@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import check, finish, settle, launch, ready, q, panel, blur, typed, node, node_xy, tl_drag, brush_px  # noqa: E402
+from common import check, finish, settle, launch, q, typed  # noqa: E402
 
 url = sys.argv[1].split('#')[0]
 origin = re.match(r'https?://[^/]+', url).group(0)
@@ -52,6 +52,19 @@ with sync_playwright() as p:
     check('t=' in link.split('#')[1], 'the link carries the window as seconds from the start')
     lv.reload(); lv.wait_for_function("document.querySelectorAll('#sk g.nd').length > 3"); settle(lv, 1.2)
     check(lv.inner_text('#tz') == 'Local', 'Local is remembered in this browser')
+    lv.click('#tz'); settle(lv)
+    # a window that misses the capture, or two windows: the bar says so, and the view doesn't go empty
+    typed(lv, ''); full = showing(lv)
+    bad = lambda page: page.evaluate("() => [document.querySelector('#qbox').classList.contains('bad'), document.querySelector('#qbox').title]")
+    typed(lv, 'time:10:00Z-10:05Z')
+    flag = bad(lv)
+    check(flag[0] and flag[1].startswith('Outside the capture, which is time:03:00:01Z-'), 'a window outside the capture turns the bar red: ' + flag[1])
+    check(brush(lv) is None and showing(lv) == full, 'and is left out: no window, all %s conversations' % full)
+    typed(lv, 'time:03:01Z-03:02Z time:03:05Z-03:06Z')
+    flag = bad(lv)
+    check(flag[0] and 'Only one time window' in flag[1] and brush(lv) is not None, 'two windows turn it red too, and the last one is used: ' + flag[1])
+    typed(lv, '')
+    check(not bad(lv)[0], 'and it clears')
     ctx.close()
 
     # ---- the same link, opened by colleagues in other zones: the same window for all of them
