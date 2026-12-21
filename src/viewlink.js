@@ -1,7 +1,8 @@
 /* strayflow view links — puts the view into the part of a link after #, which browsers never send to a server, and
  * reads it back: the filter (time included), the display settings, the page, and the host graph's trail of hosts.
  * Never anything from the capture itself, except a short fingerprint that says which capture the view was made on.
- * Older links carried the time window as seconds from the start of the capture; those still open.
+ * The time window also travels as seconds from the start of the capture, so it lands on the same moment in any time
+ * zone; the filter's own time term is rewritten in the reader's zone when the link is opened.
  * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow */
 (function (root) {
   'use strict';
@@ -12,7 +13,7 @@
     const p = new URLSearchParams();
     if (v.query) p.set('q', v.query);
     for (const k of Object.keys(CHOICES)) if (v[k]) p.set(k, v[k]);
-    if (v.win) p.set('t', v.win.map((x) => +x.toFixed(3)).join('-'));
+    if (v.win) p.set('t', v.win.map((x) => +x.toFixed(6)).join('-'));
     if (v.hideGroup) p.set('nobroadcast', '1');
     if (v.hideList) p.set('nopopular', '1');
     if (v.page > 1) p.set('page', String(v.page));
@@ -26,7 +27,7 @@
     const v = {};
     if (p.get('q')) v.query = p.get('q').slice(0, 2000);
     for (const [k, allowed] of Object.entries(CHOICES)) if (allowed.includes(p.get(k))) v[k] = p.get(k);
-    const t = /^(\d{1,9}(?:\.\d{1,3})?)-(\d{1,9}(?:\.\d{1,3})?)$/.exec(p.get('t') || '');
+    const t = /^(\d{1,9}(?:\.\d{1,6})?)-(\d{1,9}(?:\.\d{1,6})?)$/.exec(p.get('t') || '');
     if (t && +t[2] > +t[1]) v.win = [+t[1], +t[2]];
     if (p.get('nobroadcast') === '1') v.hideGroup = true;
     if (p.get('nopopular') === '1') v.hideList = true;

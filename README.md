@@ -40,7 +40,7 @@ These are real malware traffic captures published for training. They aren't incl
 | **Sankey of conversations** | Each band is a conversation: same source IP, destination IP, destination port and protocol. Its width is bytes, bytes sent, bytes received, packets or sessions (you choose), on a linear, √ or log scale so small flows stay visible. |
 | **Trace and drill down** | Hover any band or node to light up its full path. Click it for the details: bytes and packets in each direction, every session with its timing and TCP state, DNS names, TLS SNI and ALPN, HTTP requests and user agents, and the source MAC for local hosts. |
 | **Names, not just IPs** | Destinations are labeled from DNS answers seen in the capture, falling back to TLS or QUIC SNI and HTTP `Host`. So names show up even when the browser encrypts its DNS. |
-| **Timeline replay** | A mirrored sent/received histogram sits under the chart. Drag across it to pick a time window and the Sankey re-flows to show only that slice; the window goes into the filter bar as `time:19:00:01-19:05:29`. Press ▶ to replay the whole capture through a sliding window. |
+| **Timeline replay** | A mirrored sent/received histogram sits under the chart. Drag across it to pick a time window and the Sankey re-flows to show only that slice; the window goes into the filter bar as `time:03:04:01Z-03:09:01Z`. Times are in UTC by default; the button under ▶ switches to this computer's clock. Press ▶ to replay the whole capture through a sliding window. |
 | **Query bar** | `src:192.168.1.0/24 dport:443 host:*github* !proto:udp bytes>1M`, with autocomplete from the capture's own values. It holds the whole filter: clicking a node writes into it, and ↶ (or Alt+←) undoes the last change. [Clicks](#clicks-and-the-filter-bar). |
 | **Built-in triage** | Conversations get tags for beaconing, missing DNS lookups, odd TLS and more. Each tag adds points, and "Worth a look" puts whatever stacks up the most at the top. [How the score works](#how-the-score-works). |
 | **Threat intel** | Checks certificates, addresses and names against a built-in list of known-bad ones, offline. Drop in a ThreatFox export to add your own. [Details](#threat-intel). |
@@ -72,19 +72,23 @@ Different fields must all match. Repeating a field, or a comma between values, m
 | `bytes` `sent` `recv` `packets` `sessions` | size tests on whole conversations | `bytes>1M` `sent>500k` `sessions>=10` |
 | `score` | triage score, 0 to 100 | `score>=60` |
 | `tag` | triage tag (names are in the table below) | `tag:periodic` `!tag:http` |
-| `time` | the time window, on this computer's clock; the timeline writes it when you drag, and typing it moves the timeline. Dates appear when the capture runs past midnight; captures under two minutes get milliseconds | `time:19:00:01-19:05:29` `time:2026-12-13T23:58:00-2026-12-14T00:03:00` |
+| `time` | the time window; the timeline writes it when you drag, and typing it moves the timeline. `Z` means UTC, and a time can name its zone (`-08:00`); a bare time is in the zone the page shows (UTC, or Local). Dates appear when the capture runs past midnight; captures under two minutes get milliseconds | `time:03:04:01Z-03:09:01Z` `time:19:04-19:09-08:00` `time:2026-12-13T23:58:00Z-2026-12-14T00:03:00Z` |
 
 A bare word searches addresses, names, SNI, and HTTP hosts and paths. Press `/` to jump to the filter bar, `Esc` to clear the selection, and `Space` to play or pause.
 
 ### Links to a view
 
-**Copy link** (the 🔗 by the filter bar, or Export → Copy link to this view) gives an address that opens this view: the filter with its time window, the page, Bytes/Sent/…, Lin/√/Log, By source/By service, and in the host graph which host is in the middle. It all sits after the `#`, which browsers never send to a server. No traffic or capture data is in it, only an 8-digit fingerprint of the capture (from its packet count, first and last packet times and first and last sessions), so the view can wait for the right capture:
+**Copy link** (the 🔗 by the filter bar, or Export → Copy link to this view) gives an address that opens this view: the filter with its time window, the page, Bytes/Sent/…, Lin/√/Log, By source/By service, and in the host graph which host is in the middle. It all sits after the `#`, which browsers never send to a server. The time window travels as seconds from the start of the capture, so it opens on the same moment in any time zone, shown in UTC or on the reader's own clock. No traffic or capture data is in it, only an 8-digit fingerprint of the capture (from its packet count, first and last packet times and first and last sessions), so the view can wait for the right capture:
 
 - Opened on the capture it was made from, the view applies at once.
 - Opened anywhere else, it says "Load the capture this link was made from" and applies when that capture is loaded.
 - Loading a different capture shows a warning and asks before applying the view.
 
 The address bar follows the view as you change it, so the browser's Back and Forward step through your views and a bookmark keeps one. Links from before 0.8.0 still open.
+
+### Time zones
+
+strayflow shows times in UTC, like the capture's own timestamps, Zeek and most SIEMs, so a time read off the page matches the logs and means the same to a colleague anywhere. **Local** (under ▶) switches the timeline, the panel and the time term to this computer's clock; the choice is remembered in this browser and changes only how times are shown, never the window. Links carry the window in a zone-free form, and a time term with `Z` or an offset reads the same everywhere. A bare time like `time:19:04-19:09` is read in the zone the page shows, so add the zone when you paste one to someone else.
 
 ### Clicks and the filter bar
 

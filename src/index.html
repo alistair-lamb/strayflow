@@ -303,6 +303,8 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
 #play:hover{border-color:var(--accent)}
 #winlbl{font-size:11.5px;color:var(--muted);line-height:1.35}
 #winlbl b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+#tz{align-self:flex-start;height:22px;padding:0 8px;border-radius:6px;border:1px solid var(--line);background:var(--raise);color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.02em}
+#tz:hover{border-color:var(--accent);color:var(--ink)}
 #tl{display:block;width:100%;height:100%}
 #tl .up{fill:var(--c2);fill-opacity:.75}
 #tl .dn{fill:var(--c1);fill-opacity:.75}
@@ -317,6 +319,7 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
   <div id="tlside">
     <button id="play" title="Replay the capture through a sliding window" aria-label="Play">▶</button>
     <div id="winlbl">Whole capture</div>
+    <button id="tz" aria-pressed="false" title="Times are in UTC. Click for this computer's clock.">UTC</button>
   </div>
   <svg id="tl" aria-label="Traffic over time. Drag to select a time window."></svg>
 </footer>

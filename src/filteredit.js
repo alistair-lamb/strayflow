@@ -158,43 +158,66 @@
     return { keep: Array.from(groups.values()).every((g) => (g.neg ? !g.hit : g.hit)), why: 'address' };
   }
 
-  // ---- the time window, written in the filter as time:19:00:01-19:05:29 (local clock, as the timeline shows it), with
-  // dates when the capture runs past midnight: time:2026-12-13T23:58:00-2026-12-14T00:03:00. Captures shorter than two
-  // minutes get milliseconds. t0, t1: the capture's first and last packet, in seconds since 1970.
+  // ---- the time window, written in the filter as time:03:04:01Z-03:09:01Z. A time may carry its zone: Z for UTC, or an
+  // offset like -08:00 or +05:30, so a term means the same wherever it's read. A time with no zone is in the zone the
+  // page shows (utc true: UTC, false: this computer's clock); if only one side has a zone, the other side shares it.
+  // Dates appear when the capture runs past midnight (time:2026-12-13T23:58:00Z-2026-12-14T00:03:00Z), and captures
+  // shorter than two minutes get milliseconds. t0, t1: the capture's first and last packet, in seconds since 1970.
   const pad = (n, w) => String(n).padStart(w || 2, '0');
-  const dayOf = (t) => { const d = new Date(t * 1000); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
-  function clock(t, ms, withDay) {
-    const d = new Date(t * 1000);
-    return (withDay ? dayOf(t) + 'T' : '') + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) + (ms ? '.' + pad(d.getMilliseconds(), 3) : '');
+  // the parts of a moment's date and clock in a zone: utc true, or false for this computer's clock
+  function parts(t, utc) {
+    const d = new Date(Math.round(t * 1000));
+    return utc ? [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds()]
+      : [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds(), d.getMilliseconds()];
   }
-  // a window -> the token's value. The start rounds down and the end up, so the window never shrinks.
-  function formatTime(win, t0, t1) {
+  const dayOf = (t, utc) => { const p = parts(t, utc); return p[0] + '-' + pad(p[1]) + '-' + pad(p[2]); };
+  function clock(t, ms, withDay, utc) {
+    const p = parts(t, utc);
+    return (withDay ? dayOf(t, utc) + 'T' : '') + pad(p[3]) + ':' + pad(p[4]) + ':' + pad(p[5]) + (ms ? '.' + pad(p[6], 3) : '') + (utc ? 'Z' : '');
+  }
+  // a window -> the term's value. The start rounds down and the end up, so the window never shrinks.
+  function formatTime(win, t0, t1, utc) {
     const ms = t1 - t0 < 120, step = ms ? 0.001 : 1;
-    const a = Math.floor(win[0] / step + 1e-6) * step, b = Math.ceil(win[1] / step - 1e-6) * step;
-    const days = dayOf(t0) !== dayOf(t1);
-    return clock(a, ms, days) + '-' + clock(b, ms, days);
+    const a = Math.floor(win[0] / step + 1e-4) * step, b = Math.ceil(win[1] / step - 1e-4) * step;
+    const days = dayOf(t0, utc) !== dayOf(t1, utc);
+    return clock(a, ms, days, utc) + '-' + clock(b, ms, days, utc);
   }
-  const SIDE = '(?:(\\d{4})-(\\d{2})-(\\d{2})T)?(\\d{1,2}):(\\d{2})(?::(\\d{2})(?:\\.(\\d{1,3}))?)?';
-  const TIME = new RegExp('^' + SIDE + '-' + SIDE + '$');
-  // the token's value -> [start, end] in seconds, or null if it doesn't read as a window. A side with no date is on the
-  // capture's first day (or the next, when the capture runs past midnight and the time comes before it started).
-  function parseTime(v, t0, t1) {
+  const ZONE = '(Z|[+-]\\d{2}:\\d{2})?';
+  const SIDE = '(?:(\\d{4})-(\\d{2})-(\\d{2})T)?(\\d{1,2}):(\\d{2})(?::(\\d{2})(?:\\.(\\d{1,3}))?)?' + ZONE;
+  const TIME = new RegExp('^' + SIDE + '-' + SIDE + '$', 'i');
+  // minutes east of UTC for a zone, or null for the page's own zone
+  const zoneMin = (z) => (!z ? null : /^z$/i.test(z) ? 0 : (z[0] === '-' ? -1 : 1) * (+z.slice(1, 3) * 60 + +z.slice(4, 6)));
+  // the term's value -> [start, end] in seconds, or null if it doesn't read as a window. A side with no date is on the
+  // capture's first day in that side's zone (or the next, when the capture runs past midnight and the time comes before it).
+  function parseTime(v, t0, t1, utc) {
     const m = TIME.exec(String(v).trim());
     if (!m) return null;
-    const at = (g, base) => {
+    const A = m.slice(1, 9), B = m.slice(9, 17);
+    let za = zoneMin(A[7]), zb = zoneMin(B[7]);
+    if (A[7] && !B[7]) zb = za;
+    if (B[7] && !A[7]) za = zb;
+    if ((A[7] && Math.abs(za) > 14 * 60) || (B[7] && Math.abs(zb) > 14 * 60)) return null;
+    // the clock fields as a moment, on the given day; zone: minutes east of UTC, or null for the page's zone
+    const at = (g, zone, day) => {
       const [y, mo, d, h, mi, s, f] = g;
       if (+h > 23 || +mi > 59 || +(s || 0) > 59) return NaN;
-      const ref = new Date(base * 1000);
-      const day = y ? new Date(+y, +mo - 1, +d) : new Date(ref.getFullYear(), ref.getMonth(), ref.getDate());
-      day.setHours(+h, +mi, +(s || 0), f ? +f.padEnd(3, '0') : 0);
-      return { t: day.getTime() / 1000, dated: !!y };
+      const ymd = y ? [+y, +mo, +d] : day;
+      const msec = f ? +f.padEnd(3, '0') : 0;
+      if (zone == null && !utc) return new Date(ymd[0], ymd[1] - 1, ymd[2], +h, +mi, +(s || 0), msec).getTime() / 1000;
+      return (Date.UTC(ymd[0], ymd[1] - 1, ymd[2], +h, +mi, +(s || 0), msec) - (zone || 0) * 60000) / 1000;
     };
-    const A = at(m.slice(1, 8), t0), B = at(m.slice(8, 15), t0);
-    if (Number.isNaN(A.t) || Number.isNaN(B.t) || A.t == null || B.t == null) return null;
-    let a = A.t, b = B.t;
-    const days = dayOf(t0) !== dayOf(t1);
-    if (!A.dated && a < t0 - 1 && days) a += 86400;
-    if (!B.dated) { b = at(m.slice(8, 15), a).t; if (b <= a && days) b += 86400; }
+    // the capture's first day, as that zone sees it
+    const dayIn = (zone, t) => {
+      if (zone == null) { const p = parts(t, utc); return [p[0], p[1], p[2]]; }
+      const p = parts(t + zone * 60, true); return [p[0], p[1], p[2]];
+    };
+    const next = (day) => { const d = new Date(Date.UTC(day[0], day[1] - 1, day[2] + 1)); return [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()]; };
+    const days = dayOf(t0, utc) !== dayOf(t1, utc);
+    let dayA = dayIn(za, t0), a = at(A, za, dayA);
+    if (!A[0] && a < t0 - 1 && days) { dayA = next(dayA); a = at(A, za, dayA); }
+    let b = at(B, zb, B[0] ? null : dayIn(zb, a));
+    if (!B[0] && b <= a && days) b = at(B, zb, next(dayIn(zb, a)));
+    if (Number.isNaN(a) || Number.isNaN(b)) return null;
     return b > a ? [a, b] : null;
   }
   // the time term's value, or null; and the filter with it set (or taken out, with null)

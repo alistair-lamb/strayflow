@@ -123,4 +123,36 @@ assert.strictEqual(F.timeOf('dport:443'), null);
 assert.strictEqual(F.click('time:19:00-19:01', 'src', 'a'), 'time:19:00-19:01 src:a', 'clicks leave the time alone');
 assert.strictEqual(arp('src:192.168.1.1 time:19:00-19:01', '192.168.1.1').keep, true, 'ARP warnings aren\'t filtered by time');
 
+
+// ---- zones: UTC terms end in Z, and a time may name its own zone, so a term means the same wherever it's read
+const u0 = Date.UTC(2026, 11, 13, 3, 0, 1) / 1000, u1 = Date.UTC(2026, 11, 13, 3, 19, 58) / 1000;
+const W = [Date.UTC(2026, 11, 13, 3, 4, 1) / 1000, Date.UTC(2026, 11, 13, 3, 9, 1) / 1000];
+assert.strictEqual(F.formatTime(W, u0, u1, true), '03:04:01Z-03:09:01Z', 'UTC display writes Z');
+assert.strictEqual(F.formatTime(W, u0, u1, false), '19:04:01-19:09:01', 'local display (Las Vegas here) writes the bare clock');
+for (const utc of [true, false]) {
+  assert.deepStrictEqual(F.parseTime('03:04:01Z-03:09:01Z', u0, u1, utc), W, 'a Z term is the same moment whatever the page shows');
+  assert.deepStrictEqual(F.parseTime('19:04:01-08:00-19:09:01-08:00', u0, u1, utc), W, 'an offset on each side');
+  assert.deepStrictEqual(F.parseTime('19:04:01-19:09:01-08:00', u0, u1, utc), W, 'an offset on one side covers both');
+  assert.deepStrictEqual(F.parseTime('08:34:01+05:30-08:39:01+05:30', u0, u1, utc), W, 'half-hour zones');
+  assert.deepStrictEqual(F.parseTime('2026-12-13T03:04:01Z-2026-12-13T03:09:01Z', u0, u1, utc), W, 'with dates');
+}
+assert.deepStrictEqual(F.parseTime('03:04:01-03:09:01', u0, u1, true), W, 'a bare time on a UTC page is UTC');
+assert.deepStrictEqual(F.parseTime('19:04:01-19:09:01', u0, u1, false), W, 'a bare time on a local page is local');
+assert.strictEqual(F.parseTime('03:04Z-03:09+15:00', u0, u1, true), null, 'no zone beyond ±14:00');
+assert.deepStrictEqual(F.parseTime('03:04-08:00', u0, u1, true), [W[0] - 1, Date.UTC(2026, 11, 13, 8, 0, 0) / 1000], '03:04-08:00 reads as a range, not as an offset');
+// round trips in UTC, and switching the display rewrites the term without moving the window
+for (const [a, b] of [[u0 + 10.4, u0 + 333.9], [u0, u1]]) {
+  const v = F.formatTime([a, b], u0, u1, true), w = F.parseTime(v, u0, u1, true);
+  assert(w[0] <= a && w[1] >= b && F.formatTime(w, u0, u1, true) === v, v);
+  assert.deepStrictEqual(F.parseTime(F.formatTime(w, u0, u1, false), u0, u1, false), w, 'the same window written in local time');
+}
+// past midnight in UTC: the dates are UTC's, and they don't depend on where the reader is
+const n0 = Date.UTC(2026, 11, 13, 23, 50) / 1000, n1 = Date.UTC(2026, 11, 14, 0, 30) / 1000;
+assert.strictEqual(F.formatTime([n0 + 300, n0 + 900], n0, n1, true), '2026-12-13T23:55:00Z-2026-12-14T00:05:00Z');
+assert.deepStrictEqual(F.parseTime('23:58Z-00:03Z', n0, n1, true), [n0 + 480, n0 + 780]);
+assert.strictEqual(F.formatTime(W, u0, u1, true).includes('T'), false, 'this capture is one day in UTC, so no dates');
+// a link's window written for a reader: seconds from the start, a microsecond off either way, still whole seconds
+const t0f = u0 + 0.123456;
+for (const e of [-4e-7, 4e-7]) assert.strictEqual(F.formatTime([t0f + +(W[0] - t0f).toFixed(6) + e, t0f + +(W[1] - t0f).toFixed(6) + e], t0f, u1, true), '03:04:01Z-03:09:01Z');
+
 console.log('filteredit.test.js passed');
