@@ -1,0 +1,445 @@
+{
+ "beacon": {
+  "client": "192.168.1.23",
+  "server": "203.0.113.66",
+  "svc": "8443/tcp",
+  "port": 8443,
+  "proto": "tcp",
+  "domains": [],
+  "uas": [],
+  "http": [],
+  "ja4": [
+   "t13i050200_e133e205ac38_b0ac53b37fa7"
+  ],
+  "certs": [],
+  "sessions": 21,
+  "bytesOut": 6222033,
+  "bytesIn": 75970,
+  "first": 1797130817,
+  "last": 1797131940.595051,
+  "score": 100,
+  "level": "high",
+  "tags": [
+   {
+    "id": "periodic",
+    "warn": true,
+    "points": 20
+   },
+   {
+    "id": "no-dns",
+    "warn": true,
+    "points": 35
+   },
+   {
+    "id": "no-sni",
+    "warn": true,
+    "points": 20
+   },
+   {
+    "id": "upload",
+    "warn": true,
+    "points": 15
+   },
+   {
+    "id": "same-size",
+    "warn": false,
+    "points": 10
+   }
+  ],
+  "periodic": {
+   "steady": true,
+   "med": 58.49942994117737,
+   "within": 18,
+   "of": 20,
+   "jitter": 0.024173686864676053,
+   "spread": 0.012538214947920337
+  },
+  "beat": null,
+  "capture": {
+   "name": "demo.pcap",
+   "start": 1797130801,
+   "end": 1797131998.509414
+  }
+ },
+ "dns-tunnel": {
+  "client": "192.168.50.10",
+  "server": "192.168.50.1",
+  "svc": "53/udp",
+  "port": 53,
+  "proto": "udp",
+  "domains": [],
+  "uas": [],
+  "http": [],
+  "ja4": [],
+  "certs": [],
+  "sessions": 40,
+  "bytesOut": 4360,
+  "bytesIn": 5120,
+  "first": 1797130810,
+  "last": 1797130927.02,
+  "score": 55,
+  "level": "medium",
+  "tags": [
+   {
+    "id": "periodic",
+    "warn": true,
+    "points": 20
+   },
+   {
+    "id": "dns-tunnel",
+    "warn": true,
+    "domain": "exfil-test.net",
+    "names": 40,
+    "txt": true,
+    "points": 35
+   }
+  ],
+  "periodic": {
+   "steady": true,
+   "med": 3,
+   "within": 39,
+   "of": 39,
+   "jitter": 0,
+   "spread": 0
+  },
+  "beat": null,
+  "capture": {
+   "name": "rules.pcap",
+   "start": 1797130810,
+   "end": 1797130927.02
+  }
+ },
+ "nx-burst": {
+  "client": "192.168.50.11",
+  "server": "192.168.50.1",
+  "svc": "53/udp",
+  "port": 53,
+  "proto": "udp",
+  "domains": [],
+  "uas": [],
+  "http": [],
+  "ja4": [],
+  "certs": [],
+  "sessions": 15,
+  "bytesOut": 1170,
+  "bytesIn": 1170,
+  "first": 1797130820,
+  "last": 1797130834.02,
+  "score": 30,
+  "level": "low",
+  "tags": [
+   {
+    "id": "nx-burst",
+    "warn": true,
+    "domains": 15,
+    "examples": [
+     "jthrndqsqdhhgb.com",
+     "zztpgwwgbbfvgr.com",
+     "ljmvkxnlwrgcps.com"
+    ],
+    "points": 30
+   }
+  ],
+  "periodic": null,
+  "beat": null,
+  "capture": {
+   "name": "rules.pcap",
+   "start": 1797130810,
+   "end": 1797130927.02
+  }
+ },
+ "admin-sweep": {
+  "client": "192.168.50.12",
+  "server": "192.168.50.100",
+  "svc": "445/tcp",
+  "port": 445,
+  "proto": "tcp",
+  "domains": [],
+  "uas": [],
+  "http": [],
+  "ja4": [],
+  "certs": [],
+  "sessions": 1,
+  "bytesOut": 288,
+  "bytesIn": 172,
+  "first": 1797130840,
+  "last": 1797130840.005,
+  "score": 40,
+  "level": "medium",
+  "tags": [
+   {
+    "id": "admin-sweep",
+    "warn": true,
+    "hosts": 10,
+    "points": 40
+   }
+  ],
+  "periodic": null,
+  "beat": null,
+  "capture": {
+   "name": "rules.pcap",
+   "start": 1797130810,
+   "end": 1797130927.02
+  }
+ },
+ "port-scan": {
+  "client": "192.168.1.31",
+  "server": "192.168.1.250",
+  "svc": "56/tcp",
+  "port": 56,
+  "proto": "tcp",
+  "domains": [],
+  "uas": [],
+  "http": [],
+  "ja4": [],
+  "certs": [],
+  "sessions": 1,
+  "bytesOut": 54,
+  "bytesIn": 54,
+  "first": 1797132800.559999,
+  "last": 1797132800.560999,
+  "score": 55,
+  "level": "medium",
+  "tags": [
+   {
+    "id": "tool-port",
+    "warn": true,
+    "port": 40056,
+    "tool": "Havoc team server",
+    "points": 20
+   },
+   {
+    "id": "port-scan",
+    "warn": true,
+    "ports": 69,
+    "points": 35
+   }
+  ],
+  "periodic": null,
+  "beat": null,
+  "capture": {
+   "name": "crowded.pcap",
+   "start": 1797130800.499954,
+   "end": 1797133851.6689
+  }
+ },
+ "icmp-tunnel": {
+  "client": "192.168.50.18",
+  "server": "203.0.113.50",
+  "svc": "icmp",
+  "port": 0,
+  "proto": "icmp",
+  "domains": [],
+  "uas": [],
+  "http": [],
+  "ja4": [],
+  "certs": [],
+  "sessions": 1,
+  "bytesOut": 25680,
+  "bytesIn": 25680,
+  "first": 1797130900,
+  "last": 1797130919.55,
+  "score": 35,
+  "level": "low",
+  "tags": [
+   {
+    "id": "icmp-tunnel",
+    "warn": true,
+    "echoes": 40,
+    "avg": 642,
+    "points": 35
+   }
+  ],
+  "periodic": null,
+  "beat": null,
+  "capture": {
+   "name": "rules.pcap",
+   "start": 1797130810,
+   "end": 1797130927.02
+  }
+ },
+ "kerberoast": {
+  "client": "192.168.50.15",
+  "server": "192.168.50.2",
+  "svc": "88/tcp",
+  "port": 88,
+  "proto": "tcp",
+  "domains": [],
+  "uas": [],
+  "http": [],
+  "ja4": [],
+  "certs": [],
+  "sessions": 3,
+  "bytesOut": 4854,
+  "bytesIn": 4224,
+  "first": 1797130870,
+  "last": 1797130872.011,
+  "score": 45,
+  "level": "medium",
+  "tags": [
+   {
+    "id": "kerberoast",
+    "warn": true,
+    "services": 3,
+    "examples": [
+     "MSSQLSvc/sql1.corp.local:1433",
+     "HTTP/web01.corp.local",
+     "HTTP/backup.corp.local"
+    ],
+    "points": 45
+   }
+  ],
+  "periodic": null,
+  "beat": null,
+  "capture": {
+   "name": "rules.pcap",
+   "start": 1797130810,
+   "end": 1797130927.02
+  }
+ },
+ "user-agent": {
+  "client": "192.168.1.23",
+  "server": "198.51.100.77",
+  "svc": "80/tcp",
+  "port": 80,
+  "proto": "tcp",
+  "domains": [
+   "update-check.example"
+  ],
+  "uas": [
+   "python-requests/2.31.0",
+   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/96.0.4664.110 Safari/537.36"
+  ],
+  "http": [
+   {
+    "method": "GET",
+    "host": "update-check.example",
+    "uri": "/gate.php?id=42"
+   }
+  ],
+  "ja4": [],
+  "certs": [],
+  "sessions": 21,
+  "bytesOut": 6222033,
+  "bytesIn": 75970,
+  "first": 1797130817,
+  "last": 1797131940.595051,
+  "score": 65,
+  "level": "high",
+  "tags": [
+   {
+    "id": "script-ua",
+    "warn": true,
+    "points": 10,
+    "tool": "Python"
+   },
+   {
+    "id": "old-browser",
+    "warn": true,
+    "points": 15,
+    "browser": {
+     "name": "Chrome",
+     "v": 96,
+     "year": 2021
+    }
+   },
+   {
+    "id": "http",
+    "warn": false,
+    "points": 10
+   }
+  ],
+  "periodic": null,
+  "beat": null,
+  "capture": {
+   "name": "demo.pcap",
+   "start": 1797130801,
+   "end": 1797131998.509414
+  }
+ },
+ "cert": {
+  "client": "192.168.1.23",
+  "server": "203.0.113.200",
+  "svc": "443/tcp",
+  "port": 443,
+  "proto": "tcp",
+  "domains": [
+   "secure-login.example"
+  ],
+  "uas": [],
+  "http": [],
+  "ja4": [
+   "t13d1516h2_8daaf6152771_e5627efa2ab1"
+  ],
+  "certs": [
+   {
+    "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "sha1": "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3",
+    "subject": "CN=secure-login.example",
+    "issuer": "CN=secure-login.example",
+    "self": true
+   }
+  ],
+  "sessions": 21,
+  "bytesOut": 6222033,
+  "bytesIn": 75970,
+  "first": 1797130817,
+  "last": 1797131940.595051,
+  "score": 45,
+  "level": "medium",
+  "tags": [
+   {
+    "id": "self-signed",
+    "warn": true,
+    "points": 25
+   },
+   {
+    "id": "random-name",
+    "warn": true,
+    "points": 15,
+    "name": "secure-login.example"
+   }
+  ],
+  "periodic": null,
+  "beat": null,
+  "capture": {
+   "name": "demo.pcap",
+   "start": 1797130801,
+   "end": 1797131998.509414
+  }
+ },
+ "brute-force": {
+  "client": "192.168.1.31",
+  "server": "203.0.113.22",
+  "svc": "22/tcp",
+  "port": 22,
+  "proto": "tcp",
+  "domains": [],
+  "uas": [],
+  "http": [],
+  "ja4": [],
+  "certs": [],
+  "sessions": 240,
+  "bytesOut": 6222033,
+  "bytesIn": 75970,
+  "first": 1797130817,
+  "last": 1797131940.595051,
+  "score": 35,
+  "level": "low",
+  "tags": [
+   {
+    "id": "brute-force",
+    "warn": true,
+    "points": 35,
+    "tries": 240
+   }
+  ],
+  "periodic": null,
+  "beat": null,
+  "capture": {
+   "name": "demo.pcap",
+   "start": 1797130801,
+   "end": 1797131998.509414
+  }
+ }
+}

@@ -1,0 +1,12 @@
+``` strayflow hunt: bursts of lookups for names that don't exist
+    Seen: 192.168.50.11 -> 192.168.50.1 53/udp, 15 sessions
+    Score 30 (low): nx-burst +30
+    Capture: rules.pcap, 2026-12-13 03:00:10 UTC to 2026-12-13 03:02:07 UTC
+    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+index=zeek sourcetype="bro:dns:json" rcode_name="NXDOMAIN" earliest=-30d latest=now
+| rename "id.orig_h" as src, "query" as query, "qtype_name" as qtype
+| rex field=query "(?<domain>[^.]+\.[^.]+)\.?$"
+| bin _time span=1h
+| stats dc(domain) as domains values(domain) as examples by _time src
+| where domains>=10
+| sort 0 - domains

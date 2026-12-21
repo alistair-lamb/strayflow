@@ -1,0 +1,11 @@
+``` strayflow hunt: the destination, from every host
+    Seen: 192.168.50.15 -> 192.168.50.2 88/tcp, 3 sessions
+    Score 45 (medium): kerberoast +45
+    Capture: rules.pcap, 2026-12-13 03:00:10 UTC to 2026-12-13 03:02:07 UTC
+    What scored (kerberoast) is read from SMB, RPC, Kerberos or LDAP contents, which SIEM sources rarely keep. This hunts the two machines instead.
+    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+index=zeek sourcetype="bro:conn:json" id.resp_h="192.168.50.2" earliest=-30d latest=now
+| rename "id.orig_h" as src_ip, "id.resp_h" as dest_ip, "id.resp_p" as dest_port
+| stats count min(_time) as first_seen max(_time) as last_seen sum(orig_bytes) as bytes_out by src_ip dest_ip dest_port
+| convert ctime(first_seen) ctime(last_seen)
+| sort 0 - count

@@ -1,0 +1,38 @@
+``` strayflow hunt: the destination, from every host
+    Seen: 192.168.1.23 -> 198.51.100.77 80/tcp (update-check.example), 21 sessions
+    Score 65 (high): script-ua +10, old-browser +15, http +10
+    Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
+    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+| tstats summariesonly=false count min(_time) as first_seen max(_time) as last_seen sum(All_Traffic.bytes_out) as bytes_out from datamodel=Network_Traffic.All_Traffic
+    where All_Traffic.dest_ip="198.51.100.77" earliest=-30d latest=now
+    by All_Traffic.src_ip All_Traffic.dest_ip All_Traffic.dest_port
+| convert ctime(first_seen) ctime(last_seen)
+| sort 0 - count
+
+``` and the names it was seen under, in DNS (run on its own) ```
+| tstats summariesonly=false count min(_time) as first_seen max(_time) as last_seen from datamodel=Network_Resolution.DNS
+    where (DNS.query="update-check.example") earliest=-30d latest=now
+    by DNS.src DNS.query
+| convert ctime(first_seen) ctime(last_seen)
+
+``` ---------------------------------------------------------------- ```
+
+``` strayflow hunt: the user agent, and the rule behind it
+    Seen: 192.168.1.23 -> 198.51.100.77 80/tcp (update-check.example), 21 sessions
+    Score 65 (high): script-ua +10, old-browser +15, http +10
+    Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
+    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+| tstats summariesonly=false count values(Web.url) as urls from datamodel=Web.Web
+    where (Web.http_user_agent="python-requests/2.31.0" OR Web.http_user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/96.0.4664.110 Safari/537.36") earliest=-30d latest=now
+    by Web.src Web.dest Web.http_user_agent
+
+``` the broader rule: a scripting tool, an old Chrome (run on its own) ```
+| tstats summariesonly=false count values(Web.url) as urls from datamodel=Web.Web
+    where earliest=-30d latest=now
+    by Web.src Web.dest Web.http_user_agent
+| rename "Web.http_user_agent" as ua
+| fillnull value="" ua
+| rex field=ua "(?<browser>Chrome|Firefox)/(?<version>\d+)\."
+| eval version=tonumber(version)
+| where match(ua, "^curl/|^Wget/|^python-requests/|^Python-urllib/|^python-httpx/|^aiohttp/|^PycURL/|WindowsPowerShell/|^PowerShell/|WinHttp\.WinHttpRequest|^Go-http-client/|^Java/|^libwww-perl/|^Ruby$|^Nim httpclient|^AutoIt$|HeadlessChrome/|^(axios|node-fetch|undici)\b") OR (browser="Chrome" AND version<=96)
+| sort 0 - count

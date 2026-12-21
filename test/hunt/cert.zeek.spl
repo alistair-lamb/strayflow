@@ -1,0 +1,37 @@
+``` strayflow hunt: the destination, from every host
+    Seen: 192.168.1.23 -> 203.0.113.200 443/tcp (secure-login.example), 21 sessions
+    Score 45 (medium): self-signed +25, random-name +15
+    Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
+    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+index=zeek sourcetype="bro:conn:json" id.resp_h="203.0.113.200" earliest=-30d latest=now
+| rename "id.orig_h" as src_ip, "id.resp_h" as dest_ip, "id.resp_p" as dest_port
+| stats count min(_time) as first_seen max(_time) as last_seen sum(orig_bytes) as bytes_out by src_ip dest_ip dest_port
+| convert ctime(first_seen) ctime(last_seen)
+| sort 0 - count
+
+``` and the names it was seen under, in DNS, TLS and HTTP (run on its own) ```
+(index=zeek sourcetype="bro:dns:json" (query="secure-login.example")) OR (index=zeek sourcetype="bro:ssl:json" (server_name="secure-login.example")) OR (index=zeek sourcetype="bro:http:json" (host="secure-login.example")) earliest=-30d latest=now
+| eval name=coalesce('query', 'server_name', 'host')
+| stats count min(_time) as first_seen max(_time) as last_seen values(sourcetype) as seen_in by id.orig_h name
+| convert ctime(first_seen) ctime(last_seen)
+
+``` ---------------------------------------------------------------- ```
+
+``` strayflow hunt: the certificate and TLS fingerprint
+    Seen: 192.168.1.23 -> 203.0.113.200 443/tcp (secure-login.example), 21 sessions
+    Score 45 (medium): self-signed +25, random-name +15
+    Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
+    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+``` ja4 needs the JA4 package for Zeek (FoxIO); without it ssl.log has no such field ```
+index=zeek sourcetype="bro:ssl:json" (ja4="t13d1516h2_8daaf6152771_e5627efa2ab1") earliest=-30d latest=now
+| stats count values(server_name) as names dc(id.resp_h) as servers by id.orig_h ja4
+
+index=zeek sourcetype="bro:x509:json" (fingerprint="a94a8fe5ccb19ba61c4c0873d391e987982fbbd3") earliest=-30d latest=now
+| stats count values(certificate.subject) as subject values(certificate.issuer) as issuer by fingerprint
+``` x509.log fingerprints are SHA-1 by default; strayflow's SHA-256 is 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 ```
+
+``` the broader rule: self-signed certificates, or ones issued under 3 days before use (run on its own) ```
+index=zeek sourcetype="bro:x509:json" earliest=-30d latest=now
+| eval age_days=round((_time-'certificate.not_valid_before')/86400,1)
+| where 'certificate.subject'='certificate.issuer' OR (age_days>=0 AND age_days<3)
+| stats count by certificate.subject certificate.issuer age_days

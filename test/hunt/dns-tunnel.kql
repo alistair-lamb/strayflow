@@ -1,0 +1,42 @@
+// strayflow hunt: the same check-in rhythm to this destination
+// Seen: 192.168.50.10 -> 192.168.50.1 53/udp, 40 sessions, about every 3 s
+// Score 55 (medium): periodic +20, dns-tunnel +35
+// Capture: rules.pcap, 2026-12-13 03:00:10 UTC to 2026-12-13 03:02:07 UTC
+// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+let dest_ip = "192.168.50.1";
+let interval = 3.0;   // seconds
+let tolerance = 0.1;
+let min_connections = 5;
+let lookback = 30d;
+DeviceNetworkEvents
+| where Timestamp > ago(lookback)
+| where RemoteIP == dest_ip
+| project Timestamp, DeviceName, LocalIP, RemoteIP, RemotePort
+| sort by DeviceName asc, Timestamp asc
+| extend gap = datetime_diff('second', Timestamp, prev(Timestamp)), same_host = DeviceName == prev(DeviceName)
+| where same_host and isnotnull(gap)
+| summarize gaps = count(), median_gap = percentile(gap, 50), avg_gap = avg(gap), stdev_gap = stdev(gap) by DeviceName, LocalIP, RemoteIP, RemotePort
+| extend connections = gaps + 1, jitter = round(stdev_gap / avg_gap, 3)
+| where connections >= min_connections and median_gap between ((interval * (1 - tolerance)) .. (interval * (1 + tolerance)))
+| order by jitter asc
+
+// ----------------------------------------------------------------
+
+// strayflow hunt: DNS tunnelling
+// Seen: 192.168.50.10 -> 192.168.50.1 53/udp, 40 sessions, about every 3 s
+// Score 55 (medium): periodic +20, dns-tunnel +35
+// Capture: rules.pcap, 2026-12-13 03:00:10 UTC to 2026-12-13 03:02:07 UTC
+// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+// strayflow saw it under exfil-test.net
+let min_names = 20;
+let min_label = 24;
+let min_carrier_names = 10;
+let lookback = 30d;
+DnsEvents
+| where TimeGenerated > ago(lookback)
+| extend query = tolower(trim_end(@"\.", Name))
+| extend domain = extract(@"([^.]+\.[^.]+)$", 1, query)
+| extend sub_len = strlen(query) - strlen(domain) - 1, carrier = iff(QueryType in ("TXT", "NULL", "CNAME", "MX"), 1, 0)
+| summarize names = dcount(query), median_len = percentile(sub_len, 50), lookups = count(), carriers = sum(carrier) by ClientIP, domain
+| where (names >= min_names and median_len >= min_label) or (names >= min_carrier_names and todouble(carriers) / lookups >= 0.5)
+| order by names desc

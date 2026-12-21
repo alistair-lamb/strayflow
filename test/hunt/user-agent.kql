@@ -1,0 +1,47 @@
+// strayflow hunt: the destination, from every host
+// Seen: 192.168.1.23 -> 198.51.100.77 80/tcp (update-check.example), 21 sessions
+// Score 65 (high): script-ua +10, old-browser +15, http +10
+// Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
+// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+let dest_ip = "198.51.100.77";
+let dest_names = dynamic(["update-check.example"]);
+let lookback = 30d;
+DeviceNetworkEvents
+| where Timestamp > ago(lookback)
+| where RemoteIP == dest_ip or RemoteUrl in~ (dest_names)
+| summarize connections = count(), first_seen = min(Timestamp), last_seen = max(Timestamp) by DeviceName, LocalIP, RemoteIP, RemotePort
+| order by connections desc
+
+// and the names it was seen under, in DNS (run on its own)
+let dest_names = dynamic(["update-check.example"]);
+let lookback = 30d;
+DnsEvents
+| where TimeGenerated > ago(lookback)
+| where Name in~ (dest_names)
+| summarize lookups = count(), first_seen = min(TimeGenerated), last_seen = max(TimeGenerated) by ClientIP, Name
+
+// ----------------------------------------------------------------
+
+// strayflow hunt: the user agent, and the rule behind it
+// Seen: 192.168.1.23 -> 198.51.100.77 80/tcp (update-check.example), 21 sessions
+// Score 65 (high): script-ua +10, old-browser +15, http +10
+// Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
+// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+// user agents come from proxies and firewalls (CommonSecurityLog); Defender's network events don't have them
+let user_agents = dynamic(["python-requests/2.31.0", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/96.0.4664.110 Safari/537.36"]);
+let lookback = 30d;
+CommonSecurityLog
+| where TimeGenerated > ago(lookback)
+| where RequestClientApplication in (user_agents)
+| summarize requests = count(), urls = make_set(RequestURL, 20) by SourceIP, DestinationIP, RequestClientApplication
+
+// the broader rule (run on its own)
+let scripts = @'^curl/|^Wget/|^python-requests/|^Python-urllib/|^python-httpx/|^aiohttp/|^PycURL/|WindowsPowerShell/|^PowerShell/|WinHttp\.WinHttpRequest|^Go-http-client/|^Java/|^libwww-perl/|^Ruby$|^Nim httpclient|^AutoIt$|HeadlessChrome/|^(axios|node-fetch|undici)\b';
+let lookback = 30d;
+CommonSecurityLog
+| where TimeGenerated > ago(lookback)
+| extend ua = tostring(RequestClientApplication)
+| extend browser = extract(@"(Chrome|Firefox)/\d+\.", 1, ua), version = toint(extract(@"(?:Chrome|Firefox)/(\d+)\.", 1, ua))
+| where ua matches regex scripts or (browser == "Chrome" and version <= 96)
+| summarize requests = count(), urls = make_set(RequestURL, 20) by SourceIP, ua
+| order by requests desc
