@@ -93,7 +93,7 @@ with sync_playwright() as p:
             page.fill('#q', 'src:192.168.1.23'); page.keyboard.press('Enter'); page.evaluate("() => document.activeElement.blur()"); time.sleep(1)
             node(page, '192.168.1.23', 'click'); time.sleep(0.4)
             page.click('#detail [data-act=graph]'); time.sleep(0.8)
-            hg = lambda: page.evaluate("() => Array.from(document.querySelectorAll('#hg g.hgn')).find(n => n.__data__.id === '203.0.113.66').getBoundingClientRect().toJSON()")
+            hg = lambda: page.evaluate("() => Array.from(document.querySelectorAll('#hg g.hgn')).find(n => n.__data__.id === '203.0.113.66').querySelector('circle').getBoundingClientRect().toJSON()")
             r = hg()
             page.mouse.click(r['x'] + r['width'] / 2, r['y'] + r['height'] / 2, button='right'); time.sleep(0.3)
             check(menu_open(page) and 'VirusTotal' in page.inner_text('#lookupMenu'), 'right-click on a host-graph node opens the menu')
@@ -104,7 +104,8 @@ with sync_playwright() as p:
             page.mouse.move(150, 650); page.mouse.down(); page.mouse.move(260, 700, steps=6); page.mouse.up(); time.sleep(0.3)
             t1 = page.evaluate("() => document.querySelector('#hg > g').getAttribute('transform') || ''")
             check(t0 != t1, 'panning still works after a right-click (' + t1 + ')')
-            page.mouse.click(r['x'] + r['width'] / 2 + (110 if 'translate' in t1 else 0), r['y'] + r['height'] / 2 + (50 if 'translate' in t1 else 0)); time.sleep(0.6)
+            r = hg()   # where the node is now, after the pan
+            page.mouse.click(r['x'] + r['width'] / 2, r['y'] + r['height'] / 2); time.sleep(0.6)
             check(panel(page) == '203.0.113.66', 'left-click on a host-graph node still selects it')
             check(page.evaluate("() => Array.from(document.querySelectorAll('#detail h3')).some(h => h.textContent.startsWith('Look up'))"), 'the host graph\'s host panel has a Look up row')
     check(not errs, 'no page errors ' + str(errs))
