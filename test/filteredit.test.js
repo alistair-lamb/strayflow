@@ -1,3 +1,4 @@
+process.env.TZ = 'America/Los_Angeles';   // the time term is in local time; pin it so the test means the same everywhere
 const assert = require('assert');
 const F = require('../src/filteredit.js');
 
@@ -84,5 +85,42 @@ assert.deepStrictEqual(arp('dport:443', '192.168.1.1'), { keep: false, why: 'oth
 assert.strictEqual(arp('src:192.168.1.1 score>=40', '192.168.1.1').why, 'other');
 assert.strictEqual(arp('src:192.168.1.1 !proto:udp', '192.168.1.1').keep, true, 'a hidden protocol it can\'t have');
 assert.strictEqual(arp('files', '10.0.0.5').keep, true, 'its name counts');
+
+
+// ---- the time window in the filter: time:HH:MM:SS-HH:MM:SS on the local clock, dates when the capture spans midnight
+const at = (y, mo, d, h, mi, sec) => new Date(y, mo - 1, d, h, mi, sec).getTime() / 1000;
+const c0 = at(2026, 12, 13, 19, 0, 1) + 0.25, c1 = at(2026, 12, 13, 19, 20, 0);
+// write: from a window as the timeline gives it, start rounded down and end up, so it never shrinks
+assert.strictEqual(F.formatTime([c0 + 0.5, at(2026, 12, 13, 19, 5, 29) + 0.2], c0, c1), '19:00:01-19:05:30');
+assert.strictEqual(F.formatTime([at(2026, 12, 13, 19, 0, 1), at(2026, 12, 13, 19, 5, 29)], c0, c1), '19:00:01-19:05:29', 'whole seconds stay as they are');
+// parse: onto the capture's own day
+assert.deepStrictEqual(F.parseTime('19:00:01-19:05:29', c0, c1), [at(2026, 12, 13, 19, 0, 1), at(2026, 12, 13, 19, 5, 29)]);
+assert.deepStrictEqual(F.parseTime('19:00-19:05', c0, c1), [at(2026, 12, 13, 19, 0, 0), at(2026, 12, 13, 19, 5, 0)], 'seconds may be left off');
+for (const bad of ['19:05-19:00', '25:00-26:00', '19:60-20:00', 'yesterday', '19:00:01', '19:00:01-', '']) assert.strictEqual(F.parseTime(bad, c0, c1), null, bad);
+// round trip with the timeline: a dragged window -> the term -> the window the timeline snaps to, which holds the drag
+for (const [a, b] of [[c0 + 10.4, c0 + 333.9], [c0, c1], [c0 + 600, c0 + 601]]) {
+  const v = F.formatTime([a, b], c0, c1), w = F.parseTime(v, c0, c1);
+  assert(w[0] <= a && w[1] >= b && w[0] > a - 1 && w[1] < b + 1, 'snapped to whole seconds, never smaller: ' + v);
+  assert.strictEqual(F.formatTime(w, c0, c1), v, 'and stable: written again it reads the same');
+}
+// past midnight: dates in the term, and a time with no date lands on the right day
+const m0 = at(2026, 12, 13, 23, 50, 0), m1 = at(2026, 12, 14, 0, 30, 0);
+const mv = F.formatTime([m0 + 300, m0 + 900], m0, m1);
+assert.strictEqual(mv, '2026-12-13T23:55:00-2026-12-14T00:05:00');
+assert.deepStrictEqual(F.parseTime(mv, m0, m1), [m0 + 300, m0 + 900]);
+assert.deepStrictEqual(F.parseTime('23:58-00:03', m0, m1), [m0 + 480, m0 + 780], 'the end rolls over midnight');
+assert.deepStrictEqual(F.parseTime('00:05-00:10', m0, m1), [m0 + 900, m0 + 1200], 'a time before the start is the next day');
+// a short capture gets milliseconds
+const s0 = at(2026, 12, 13, 19, 0, 1), s1 = s0 + 40;
+assert.strictEqual(F.formatTime([s0 + 1.2345, s0 + 2.5], s0, s1), '19:00:02.234-19:00:03.500');
+assert.deepStrictEqual(F.parseTime('19:00:02.234-19:00:03.5', s0, s1).map((x) => +(x - s0).toFixed(3)), [1.234, 2.5]);
+// in the filter: one time term, set, replaced and taken out without touching the rest
+assert.strictEqual(F.setTime('dport:443', '19:00:01-19:05:29'), 'dport:443 time:19:00:01-19:05:29');
+assert.strictEqual(F.setTime('time:19:00-19:01 dport:443', '19:02-19:03'), 'time:19:02-19:03 dport:443');
+assert.strictEqual(F.setTime('dport:443 time:19:00-19:01', null), 'dport:443');
+assert.strictEqual(F.timeOf('dport:443 time:2026-12-13T23:55:00-2026-12-14T00:05:00'), '2026-12-13T23:55:00-2026-12-14T00:05:00');
+assert.strictEqual(F.timeOf('dport:443'), null);
+assert.strictEqual(F.click('time:19:00-19:01', 'src', 'a'), 'time:19:00-19:01 src:a', 'clicks leave the time alone');
+assert.strictEqual(arp('src:192.168.1.1 time:19:00-19:01', '192.168.1.1').keep, true, 'ARP warnings aren\'t filtered by time');
 
 console.log('filteredit.test.js passed');

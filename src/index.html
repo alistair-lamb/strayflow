@@ -41,6 +41,10 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px
 .q button{border:0;background:none;width:32px;height:32px;border-radius:6px;color:var(--muted)}
 .q button:hover{background:var(--line);color:var(--ink)}
 .q button:disabled{opacity:.3;cursor:default;background:none}
+.q #qlink svg{vertical-align:middle}
+#linkbar{position:fixed;z-index:65;left:50%;top:118px;transform:translateX(-50%);max-width:min(760px,94vw);display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;background:var(--panel);border:1px solid var(--accent);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.25);font-size:13px}
+#linkbar[hidden]{display:none}
+#linkbar .btn{height:28px}
 .ac{position:absolute;top:42px;left:0;right:0;z-index:30;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.28);padding:4px;display:none;max-height:320px;overflow:auto}
 .ac.on{display:block}
 .ac div{display:flex;justify-content:space-between;gap:12px;padding:6px 8px;border-radius:5px;cursor:pointer;font:12.5px var(--mono)}
@@ -88,6 +92,7 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px
   <div class="q" id="qbox">
     <input id="q" type="text" spellcheck="false" autocomplete="off" aria-label="Traffic filter" placeholder="Filter: src:192.168.1.42  dport:443  host:*github*  !proto:udp  bytes>1M">
     <button id="qback" title="Back: undo the last filter change (Alt+←)" aria-label="Undo the last filter change" disabled>↶</button>
+    <button id="qlink" title="Copy a link to this view (the filter, time, page and settings; nothing from the capture)" aria-label="Copy a link to this view"><svg viewBox="0 0 24 24" aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/></svg></button>
     <button id="qclear" title="Clear the whole filter" aria-label="Clear the whole filter">✕</button>
     <button id="qhelp" title="Filter syntax" aria-label="Filter syntax">?</button>
     <div class="ac" id="ac" role="listbox"></div>
@@ -120,6 +125,7 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px
   </div>
 </header>
 <div class="sub" id="sub"><span>Reading…</span></div>
+<div id="linkbar" role="status" hidden></div>
 
 <style>
 main{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min-height:0}
@@ -172,7 +178,8 @@ main{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min
 #sk text{font-size:11.5px;fill:var(--ink);paint-order:stroke;stroke:var(--halo);stroke-width:3px;stroke-linejoin:round;pointer-events:none}
 #sk text .ip{fill:var(--muted);font-family:var(--mono);font-size:10.5px}
 #sk text.mono{font-family:var(--mono);font-size:11px}
-#sk .lnk{fill:none;stroke-opacity:.45;transition:stroke-opacity .18s}
+#sk .lnk{fill:none;stroke-opacity:.45;transition:stroke-opacity .18s;cursor:pointer}
+#sk .hit{fill:none;stroke:transparent;pointer-events:stroke;cursor:pointer}
 #sk .nd rect{shape-rendering:crispEdges;transition:opacity .18s}
 #sk .nd{cursor:pointer}
 #sk .nd.other rect{fill:var(--c0)}
