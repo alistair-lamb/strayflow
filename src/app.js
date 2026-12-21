@@ -22,8 +22,18 @@
     if (m < 60) return m + 'm ' + String(sec).padStart(2, '0') + 's';
     return Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm';
   }
-  const fmtClock = d3.timeFormat('%H:%M:%S');
-  const fmtStamp = d3.timeFormat('%Y-%m-%d %H:%M:%S');
+  // Times show in UTC unless you switch to this computer's clock (S.tz, remembered in this browser): captures, Zeek and
+  // SIEMs keep UTC, so a time read off the page matches the logs and means the same to a colleague in another zone.
+  const FMT = { utc: { clock: d3.utcFormat('%H:%M:%S'), stamp: d3.utcFormat('%Y-%m-%d %H:%M:%S') }, local: { clock: d3.timeFormat('%H:%M:%S'), stamp: d3.timeFormat('%Y-%m-%d %H:%M:%S') } };
+  const fmtClock = (d) => FMT[S.tz].clock(d);
+  const fmtStamp = (d) => FMT[S.tz].stamp(d);
+  const isUTC = () => S.tz === 'utc';
+  // the zone the page shows, for labels: UTC, or this computer's offset at the capture's start
+  function zoneName() {
+    if (isUTC()) return 'UTC';
+    const m = -new Date((D ? D.t0 : Date.now() / 1000) * 1000).getTimezoneOffset();
+    return 'local, UTC' + (m < 0 ? '−' : '+') + String(Math.floor(Math.abs(m) / 60)).padStart(2, '0') + ':' + String(Math.abs(m) % 60).padStart(2, '0');
+  }
 
   const SERVICES = {
     20: 'ftp-data', 21: 'ftp', 22: 'ssh', 23: 'telnet', 25: 'smtp', 53: 'dns', 67: 'dhcp', 68: 'dhcp', 69: 'tftp', 80: 'http', 81: 'http-alt',
@@ -45,7 +55,7 @@
 
   // ------------------------------------------------------------ state
   let D = null;
-  const S = { metric: 'bytes', scale: 'sqrt', colorBy: 'src', query: '', win: null, page: 0, expanded: new Set(), lastClick: null, cap: 0, anchor: null, sel: null, hover: null, playing: false, hideGroup: false, hideList: false };
+  const S = { tz: (() => { try { return localStorage.getItem('strayflow-tz') === 'local' ? 'local' : 'utc'; } catch (e) { return 'utc'; } })(), metric: 'bytes', scale: 'sqrt', colorBy: 'src', query: '', win: null, page: 0, expanded: new Set(), lastClick: null, cap: 0, anchor: null, sel: null, hover: null, playing: false, hideGroup: false, hideList: false };
   const LISTS = { builtin: null, own: null, ownName: '', owners: StrayflowExclude.parseList($('#list-networks').textContent) };   // what "Hide popular sites" works from
   const INTEL = { builtin: null, own: null, ownName: '' };   // certificates, addresses and names known to be malicious
   let VIEW = null;  // last computed view: { convs, convMap, graph, mask }
@@ -215,7 +225,9 @@
     S.hideGroup = !!v.hideGroup;
     S.hideList = !!v.hideList;
     let q = v.query || '';
-    if (v.win && !FE.timeOf(q) && D.t0 + v.win[0] < D.t1) q = FE.setTime(q, FE.formatTime([D.t0 + v.win[0], Math.min(D.t1, D.t0 + v.win[1])], D.t0, D.t1));   // an older link's window
+    // the window as the link holds it, seconds from the capture's start, so it's the same moment in any zone: the
+    // term is written again in this reader's zone. (A link with only a term, typed by hand, is read as it stands.)
+    if (v.win && D.t0 + v.win[0] < D.t1) q = FE.setTime(q, FE.formatTime([D.t0 + v.win[0], Math.min(D.t1, D.t0 + v.win[1])], D.t0, D.t1, isUTC()));
     qEl.value = S.query = q;
     S.win = winFromQuery(q);
     S.sel = null; S.lastClick = null;
@@ -237,7 +249,7 @@
     syncURL(false);
   }
   function viewState() {
-    return { query: S.query, metric: S.metric, scale: S.scale, colorBy: S.colorBy, hideGroup: S.hideGroup, hideList: S.hideList,
+    return { query: S.query, win: D && S.win ? S.win.map((x) => x - D.t0) : null, metric: S.metric, scale: S.scale, colorBy: S.colorBy, hideGroup: S.hideGroup, hideList: S.hideList,
       page: VIEW && VIEW.pages ? S.page + 1 : 0, trail: graphTrail(), fp: D && D.fp };
   }
   function viewLink() {
@@ -354,7 +366,7 @@
     ['sni', 'TLS server name'], ['ja4', 'TLS client fingerprint'], ['cert', 'certificate subject, issuer, name or SHA-256'], ['method', 'HTTP method'], ['uri', 'HTTP path'], ['ua', 'HTTP user agent'],
     ['bytes>', 'conversation bytes, e.g. bytes>1M'], ['sent>', 'bytes sent by source'], ['recv>', 'bytes received'],
     ['packets>', 'conversation packets'], ['sessions>', 'sessions in conversation'],
-    ['score>', 'triage score, 0 to 100'], ['tag', 'triage tag, e.g. tag:periodic'], ['time', 'time window, e.g. time:19:00:01-19:05:29'],
+    ['score>', 'triage score, 0 to 100'], ['tag', 'triage tag, e.g. tag:periodic'], ['time', 'time window, e.g. time:03:04:01Z-03:09:01Z'],
   ];
   const ALIAS = StrayflowFilterEdit.ALIAS;
 
@@ -438,7 +450,7 @@
           case 'ua': { const t = textMatcher(v); m = (f) => !!f.http && f.http.some((h) => t(h.ua)); break; }
           case 'time':   // the time window: applied through S.win, so it only needs to make sense here
             if (neg) errors.push('A time window can\'t be negated');
-            else if (D && !FE.parseTime(v, D.t0, D.t1)) errors.push('Bad time “' + v + '”: write time:19:00:01-19:05:29');
+            else if (D && !FE.parseTime(v, D.t0, D.t1, isUTC())) errors.push('Bad time “' + v + '”: write time:03:04:01Z-03:09:01Z');
             continue;
           default: errors.push('Unknown field “' + field + '”'); continue;
         }
@@ -1073,7 +1085,7 @@
       '<span>' + fmtInt(m.packets) + ' packets</span>',
       '<span>' + fmtInt(D.flows.length) + ' sessions</span>',
       '<span>' + fmtBytes(m.bytes) + '</span>',
-      '<span>' + fmtDur(D.t1 - D.t0) + ' from ' + fmtStamp(new Date(D.t0 * 1000)) + '</span>',
+      '<span>' + fmtDur(D.t1 - D.t0) + ' from ' + fmtStamp(new Date(D.t0 * 1000)) + ' ' + (isUTC() ? 'UTC' : 'local time') + '</span>',
     ];
     if (view) parts.push('<span>Showing <b>' + fmtInt(view.convs.length) + '</b> of ' + fmtInt(view.total) + ' conversations</span>');
     if (m.nonIp) {
@@ -1453,7 +1465,7 @@
       '<p><code>dport:443</code> <code>dport:8000-9000</code> <code>port:53,853</code> <code>svc:443/udp</code> <code>svc:https</code></p>' +
       '<p><code>host:*google*</code> <code>sni:api.github.com</code> <code>method:POST</code> <code>uri:*firmware*</code> <code>ja4:t13d1516h2</code> <code>cert:*AsyncRAT*</code></p>' +
       '<p><code>proto:udp</code> <code>!proto:icmp</code> <code>!dst:239.255.255.250</code></p>' +
-      '<p><code>time:19:00:01-19:05:29</code> (the timeline writes this one for you)</p>' +
+      '<p><code>time:03:04:01Z-03:09:01Z</code> (the timeline writes this one for you)</p>' +
       '<p>Size tests work on whole conversations: <code>bytes&gt;1M</code> <code>sent&gt;500k</code> <code>sessions&gt;=10</code></p>' +
       '<p>So do scores and tags: <code>score&gt;=60</code> <code>tag:periodic</code> <code>!tag:http</code>. Tags: ' + Object.keys(StrayflowTriage.POINTS).map((x) => '<code>' + x + '</code>').join(' ') + '</p>' +
       '<p>A bare word searches addresses, names, SNI, HTTP hosts and paths.</p>' +
@@ -1464,8 +1476,8 @@
       '<h3>Try on the demo</h3>' +
       ['score>=40', 'dport:8443', 'sent>1M', 'proto:udp !dport:443', 'host:*google*', 'method:GET'].map((q) => '<p><a href="#" data-act="try" data-q="' + esc(q) + '"><code>' + esc(q) + '</code></a></p>').join('') +
       '<h3>Clicks</h3><p>The filter bar holds the whole filter, and clicks edit it. Click a source, service or destination to put it in the filter (<code>src:</code>, <code>svc:</code> or <code>dst:</code>), replacing only that part. Hold Shift and click several to have any of them (<code>src:a,b</code>); they apply when you let go of Shift. Click it again, or press Esc, to take it back out. ↶ by the filter, or Alt+←, undoes the last change, clicked or typed. Clicking a band only opens its details. Hover a band or node to trace it. Drag on the timeline to choose a time window, double-click it to clear, ▶ to replay.</p>' +
-      '<h3>Time</h3><p>The time window is part of the filter: dragging on the timeline writes <code>time:19:00:01-19:05:29</code>, and typing one moves the timeline. Times are this computer\'s clock, as the timeline shows them. When the capture runs past midnight the term has dates: <code>time:2026-12-13T23:58:00-2026-12-14T00:03:00</code>. Captures under two minutes get milliseconds. Delete the term, or double-click the timeline, for the whole capture.</p>' +
-      '<h3>Links</h3><p><b>Copy link</b> (🔗 by the filter, or in Export) gives an address that opens this view: the filter and time, the page, the settings and the host graph. It all sits after the <code>#</code>, which browsers never send to a server, and none of the capture is in it, only a short fingerprint of it. Whoever opens it loads the same capture to see the view; a different capture asks first. The address bar follows the view too, so Back, Forward and bookmarks work.</p>' +
+      '<h3>Time</h3><p>The time window is part of the filter: dragging on the timeline writes <code>time:03:04:01Z-03:09:01Z</code>, and typing one moves the timeline. Times are in UTC (the <code>Z</code>) unless you switch the button under ▶ to <b>Local</b>, this computer\'s clock; then the term has no Z. A time can name its own zone, so a term pasted from someone elsewhere means the same: <code>time:19:04-19:09-08:00</code>, <code>time:08:34Z-08:39Z</code>. When the capture runs past midnight the term has dates: <code>time:2026-12-13T23:58:00Z-2026-12-14T00:03:00Z</code>. Captures under two minutes get milliseconds. Delete the term, or double-click the timeline, for the whole capture.</p>' +
+      '<h3>Links</h3><p><b>Copy link</b> (🔗 by the filter, or in Export) gives an address that opens this view: the filter and time, the page, the settings and the host graph. It all sits after the <code>#</code>, which browsers never send to a server, and none of the capture is in it, only a short fingerprint of it. The window is held as seconds from the capture\'s start, so it opens on the same moment in any time zone, shown in the reader\'s choice of UTC or local. Whoever opens it loads the same capture to see the view; a different capture asks first. The address bar follows the view too, so Back, Forward and bookmarks work.</p>' +
       '<h3>Pages</h3><p>When there is more than one screen holds, the diagram splits into pages instead of growing. Each page has a share of the destinations and every source and service that talks to them, so both ends of every band are in view. Page 1 has the highest scores. Turn pages with the arrows under the diagram, or ← and →.</p></div>';
   }
 
@@ -1528,7 +1540,7 @@
   // the time term as a window, held to the capture: what the timeline and the diagram use
   function winFromQuery(q) {
     const v = FE.timeOf(q);
-    const w = v && D ? FE.parseTime(v, D.t0, D.t1) : null;
+    const w = v && D ? FE.parseTime(v, D.t0, D.t1, isUTC()) : null;
     if (!w) return null;
     const a = Math.max(w[0], D.t0), b = Math.min(w[1], D.t1);
     return b > a ? [a, b] : w;
@@ -1679,7 +1691,7 @@
       const k = Math.min(bins - 1, Math.floor((ts[i] - D.t0) / span * bins));
       if (dir[i]) dn[k] += len[i]; else up[k] += len[i];
     }
-    const x = d3.scaleTime().domain([new Date(D.t0 * 1000), new Date(D.t1 * 1000)]).range([l, l + iw]);
+    const x = (isUTC() ? d3.scaleUtc() : d3.scaleTime()).domain([new Date(D.t0 * 1000), new Date(D.t1 * 1000)]).range([l, l + iw]);
     tl.x = x;
     const max = Math.max(1, d3.max(up), d3.max(dn));
     const y = (S.scale === 'log' ? d3.scaleSymlog().constant(1000) : S.scale === 'sqrt' ? d3.scaleSqrt() : d3.scaleLinear()).domain([0, max]).range([0, ih / 2 - 2]);
@@ -1695,7 +1707,7 @@
     tl.gArea.append('path').attr('class', 'dn').attr('d', area(dn, 1));
     tl.gArea.append('line').attr('class', 'mid').attr('x1', l).attr('x2', l + iw).attr('y1', mid).attr('y2', mid);
     tl.gAx.attr('transform', 'translate(0,' + (H - b) + ')').call(d3.axisBottom(x).ticks(Math.max(2, Math.floor(iw / 110))).tickSizeOuter(0)
-      .tickFormat(d3.timeFormat(span < 240 ? '%H:%M:%S' : span < 86400 ? '%H:%M' : '%m-%d %H:%M')));
+      .tickFormat((isUTC() ? d3.utcFormat : d3.timeFormat)(span < 240 ? '%H:%M:%S' : span < 86400 ? '%H:%M' : '%m-%d %H:%M')));
     tl.gLg.selectAll('*').remove();
     tl.gLg.append('text').attr('class', 'lg').attr('x', l - 8).attr('y', t + 10).attr('text-anchor', 'end').text('↑ sent');
     tl.gLg.append('text').attr('class', 'lg').attr('x', l - 8).attr('y', t + ih - 2).attr('text-anchor', 'end').text('↓ recv');
@@ -1719,7 +1731,7 @@
     const win = sel ? [tl.x.invert(sel[0]).getTime() / 1000, tl.x.invert(sel[1]).getTime() / 1000] : null;
     if (win && win[1] - win[0] < 1e-3) return;
     S.win = win;
-    S.query = FE.setTime(S.query, win ? FE.formatTime(win, D.t0, D.t1) : null);
+    S.query = FE.setTime(S.query, win ? FE.formatTime(win, D.t0, D.t1, isUTC()) : null);
     qEl.value = S.query;
     resetPages();
     updateWinLabel();
@@ -1744,7 +1756,22 @@
   function updateWinLabel() {
     const w = S.win;
     $('#winlbl').innerHTML = w ? '<b>' + fmtClock(new Date(w[0] * 1000)) + '</b> → <b>' + fmtClock(new Date(w[1] * 1000)) + '</b><br>' + fmtDur(w[1] - w[0]) + ' window' : 'Whole capture<br>drag the timeline to slice';
+    const z = $('#tz');
+    z.textContent = isUTC() ? 'UTC' : 'Local';
+    z.title = 'Times are in ' + zoneName() + '. Click for ' + (isUTC() ? 'this computer\'s clock' : 'UTC') + '. Links work across time zones either way.';
+    z.setAttribute('aria-pressed', String(!isUTC()));
   }
+  // UTC or this computer's clock: only how times are shown. The window stays the same moment; its term is rewritten.
+  function setZone(z) {
+    S.tz = z === 'local' ? 'local' : 'utc';
+    try { localStorage.setItem('strayflow-tz', S.tz); } catch (e) { /* storage unavailable */ }
+    if (!D) { updateWinLabel(); return; }
+    if (S.win) { S.query = FE.setTime(S.query, FE.formatTime(S.win, D.t0, D.t1, isUTC())); qEl.value = S.query; S.win = winFromQuery(S.query); }
+    renderSub(VIEW);
+    render({ anim: 0, timeline: true });
+    syncURL(false);
+  }
+  $('#tz').addEventListener('click', () => setZone(isUTC() ? 'local' : 'utc'));
   $('#tl').addEventListener('dblclick', () => { stopPlay(); applyQuery(FE.setTime(qEl.value.trim(), null)); });
 
   // play: slide a window across the capture
