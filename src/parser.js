@@ -369,8 +369,11 @@
   // opts.size        total bytes, for progress
   // opts.onProgress  (fraction, packets) => void
   // opts.bin         seconds; merges packets of one session and direction into steps of that length, for long captures
+  // opts.onPacket    (session) => void, once per packet record in file order: the index into flows, or -1 when the
+  //                  packet belongs to no session (not IP, or unreadable). strayflow carve uses it to find packets again.
   function createParser(opts) {
-    const { size, onProgress, bin } = opts || {};
+    const { size, onProgress, bin, onPacket } = opts || {};
+    let lastFlow = -1;                                 // the session the packet being read went to
     let b = new Uint8Array(0), dv = null, total = 0;   // the piece being worked on, always starting at a record
     let base = 0;                                      // where b[0] sits in the file
     let dead = false;                                  // a broken record: nothing after it can be trusted
@@ -625,6 +628,7 @@
 
     function account(proto, src, sport, dst, dport, ts, origLen, tcpFlags, pay, payEnd, icmpType, seq) {
       const idx = getFlow(proto, src, sport, dst, dport, ts, tcpFlags);
+      lastFlow = idx;
       const f = flows[idx];
       // A capture that starts mid-connection gives no SYN to tell who's the client. If the side taken for the server
       // turns out to send RPC requests or binds, it was the client: turn the session around.
@@ -741,6 +745,7 @@
     }
 
     function handleFrame(linktype, o, caplen, origLen, ts) {
+      lastFlow = -1;
       meta.packets++;
       meta.bytes += origLen;
       if (ts < meta.start) meta.start = ts;
@@ -821,6 +826,7 @@
         if (p + 16 + incl > total) return p;
         p += 16;
         handleFrame(linktype, p, incl, orig || incl, sec + frac / div);
+        if (onPacket) onPacket(lastFlow);
         p += incl;
       }
       return p;
@@ -862,11 +868,13 @@
           const ts = (hi * 4294967296 + lo) * ifc.res + ifc.off;
           const data = body + 20;
           handleFrame(ifc.lt, data, Math.min(caplen, bend - data), orig || caplen, ts);
+          if (onPacket) onPacket(lastFlow);
         } else if (type === 3) { // SPB
           const orig = dv.getUint32(body, le);
           const ifc = ifaces[0] || { lt: 1 };
           const data = body + 4;
           handleFrame(ifc.lt, data, Math.min(orig, bend - data), orig, lastTs > -Infinity ? lastTs : 0);
+          if (onPacket) onPacket(lastFlow);
         }
         p += len;
       }

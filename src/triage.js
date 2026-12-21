@@ -654,7 +654,7 @@
     return out;
   }
 
-  const api = { POINTS, KNOWN, HIGH, analyze, baseDomain, oldBrowser, scriptOf, label, isGroupIP, convKey, periodicity, rhythm, isPrivate, inDomains, parseDomains };
+  const api = { POINTS, KNOWN, HIGH, MEDIUM, ADMIN, pathOf, analyze, baseDomain, oldBrowser, scriptOf, label, isGroupIP, convKey, periodicity, rhythm, isPrivate, inDomains, parseDomains };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.StrayflowTriage = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);

@@ -18,7 +18,7 @@
   "scripts": {
     "build": "node build.mjs",
     "build:nodemo": "node build.mjs --no-demo",
-    "test": "node test/parser.test.js && node test/hello.test.js && node test/quic.test.js && node test/ja4.test.js && node test/cert.test.js && node test/triage.test.js && node test/exclude.test.js && node test/intel.test.js && node test/viewlink.test.js && node test/pager.test.js && node test/open.test.js && node test/cli.test.js",
+    "test": "node test/parser.test.js && node test/hello.test.js && node test/quic.test.js && node test/ja4.test.js && node test/cert.test.js && node test/triage.test.js && node test/exclude.test.js && node test/intel.test.js && node test/viewlink.test.js && node test/pager.test.js && node test/carve.test.js && node test/hostgraph.test.js && node test/hunt.test.js && node test/open.test.js && node test/cli.test.js",
     "demo": "python3 tools/make_demo.py demo/demo.pcap test/demo.pcapng"
   },
   "devDependencies": {
