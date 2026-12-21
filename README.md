@@ -41,25 +41,25 @@ These are real malware traffic captures published for training. They aren't incl
 | **Trace and drill down** | Hover any band or node to light up its full path. Click it for the details: bytes and packets in each direction, every session with its timing and TCP state, DNS names, TLS SNI and ALPN, HTTP requests and user agents, and the source MAC for local hosts. |
 | **Names, not just IPs** | Destinations are labeled from DNS answers seen in the capture, falling back to TLS or QUIC SNI and HTTP `Host`. So names show up even when the browser encrypts its DNS. |
 | **Timeline replay** | A mirrored sent/received histogram sits under the chart. Drag across it to pick a time window and the Sankey re-flows to show only that slice. Press ▶ to replay the whole capture through a sliding window. |
-| **Query bar** | `src:192.168.1.0/24 dport:443 host:*github* !proto:udp bytes>1M`, with autocomplete from the capture's own values. |
+| **Query bar** | `src:192.168.1.0/24 dport:443 host:*github* !proto:udp bytes>1M`, with autocomplete from the capture's own values. It holds the whole filter: clicking a node writes into it, and ↶ (or Alt+←) undoes the last change. [Clicks](#clicks-and-the-filter-bar). |
 | **Built-in triage** | Conversations get tags for beaconing, missing DNS lookups, odd TLS and more. Each tag adds points, and "Worth a look" puts whatever stacks up the most at the top. [How the score works](#how-the-score-works). |
 | **Threat intel** | Checks certificates, addresses and names against a built-in list of known-bad ones, offline. Drop in a ThreatFox export to add your own. [Details](#threat-intel). |
 | **Hide what you know** | One click hides traffic to 10,000 popular sites. Add your own text file of domains, IP addresses and ranges to hide those too. Anything that scores high stays visible. |
 | **Layer 2 too** | Non-IP frames are counted by type (ARP, LLDP, LLC…); hover the count for the breakdown. ARP is parsed, and an IP address claimed by more than one MAC is flagged as possible ARP spoofing. |
 | **Hide the noise** | One click hides broadcast and multicast traffic, detected from the destination MAC as well as the IP range. |
 | **Light or dark** | Light by default, dark one click away; the choice is remembered. |
-| **Fits the screen** | A capture with more than one screen holds splits into pages instead of growing. Each page has a share of the destinations plus every source and service that talks to them, so both ends of every band are always in view, and page 1 has the highest scores. Turn pages with the arrows under the diagram or ← →. Click a source to page through only its traffic; click it again or press Esc to go back. |
+| **Fits the screen** | A capture with more than one screen holds splits into pages instead of growing. Each page has a share of the destinations plus every source and service that talks to them, so both ends of every band are always in view, and page 1 has the highest scores. Turn pages with the arrows under the diagram or ← →. |
 | **Inside the handshake** | JA4 fingerprints for TLS and QUIC, and server certificates up to TLS 1.2. Click a fingerprint to see everything that client software talked to. |
 | **Zeek logs and huge captures** | Open `conn.log` directly, or use the [command line](#big-captures-and-the-command-line) to turn gigabytes into a small file that opens in seconds. |
 | **Export and share** | The diagram as PNG or SVG, the view as JSON, or a link that carries your filter and settings but nothing from the capture. |
 
 ## Filter syntax
 
-Different fields must all match. Repeating a field means either value. Put `!` in front to exclude.
+Different fields must all match. Repeating a field, or a comma between values, means either value. Put `!` in front to exclude.
 
 | Field | Matches | Examples |
 |---|---|---|
-| `src` `dst` `ip` | source, destination or either address: exact, CIDR, glob, or a hostname | `src:192.168.1.0/24` `dst:*.github.com` |
+| `src` `dst` `ip` | source, destination or either address: exact, CIDR, glob, or a hostname | `src:192.168.1.0/24` `src:10.0.0.5,10.0.0.6` `dst:*.github.com` |
 | `sport` `dport` `port` | ports, ranges, lists | `dport:443` `dport:8000-9000` `port:53,853` |
 | `svc` | service (port/protocol or its name) | `svc:443/udp` `svc:https` |
 | `proto` | `tcp`, `udp`, `icmp`, or a protocol number | `!proto:icmp` |
@@ -72,6 +72,19 @@ Different fields must all match. Repeating a field means either value. Put `!` i
 | `tag` | triage tag (names are in the table below) | `tag:periodic` `!tag:http` |
 
 A bare word searches addresses, names, SNI, and HTTP hosts and paths. Press `/` to jump to the filter bar, `Esc` to clear the selection, and `Space` to play or pause.
+
+### Clicks and the filter bar
+
+The filter bar is the only place the filter lives, and clicks edit it, so what you see is always what's written there.
+
+- Click a source, service or destination to filter to it. It sets `src:`, `svc:` or `dst:` and replaces only that part: with `dport:443` typed, clicking a source gives `dport:443 src:192.168.1.195`. Its panel opens too.
+- Hold Shift and click several to have any of them (`src:a,b`). They apply when you let go of Shift.
+- Click the same node again, or press Esc, to take out what the click added.
+- ↶ by the filter bar, or Alt+←, undoes the last change, whether you clicked or typed it. ✕ clears everything.
+- In a node's panel, **Hide this** adds `!dst:…` (or the matching field) and **Clear filter** takes out only that node's part.
+- Clicking a band only opens its details; it doesn't change the filter.
+
+Everything follows the filter: the diagram and its pages, the panel's summaries, and the exports. An ARP warning has an address but no ports or services, so only `ip:`, `src:`, `dst:` and plain words apply to it; the panel says when the filter leaves one out.
 
 ## How the score works
 

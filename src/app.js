@@ -45,7 +45,7 @@
 
   // ------------------------------------------------------------ state
   let D = null;
-  const S = { metric: 'bytes', scale: 'sqrt', colorBy: 'src', query: '', win: null, page: 0, expanded: new Set(), focusSrc: null, cap: 0, anchor: null, sel: null, hover: null, playing: false, hideGroup: false, hideList: false };
+  const S = { metric: 'bytes', scale: 'sqrt', colorBy: 'src', query: '', win: null, page: 0, expanded: new Set(), lastClick: null, cap: 0, anchor: null, sel: null, hover: null, playing: false, hideGroup: false, hideList: false };
   const LISTS = { builtin: null, own: null, ownName: '', owners: StrayflowExclude.parseList($('#list-networks').textContent) };   // what "Hide popular sites" works from
   const INTEL = { builtin: null, own: null, ownName: '' };   // certificates, addresses and names known to be malicious
   let VIEW = null;  // last computed view: { convs, convMap, graph, mask }
@@ -162,7 +162,7 @@
     D.sugg.sni = D.sugg.host;
     D.sugg.port = D.sugg.dport;
     applyLists();
-    S.win = null; S.sel = null; S.focusSrc = null; resetPages();
+    S.win = null; S.sel = null; S.lastClick = null; resetPages();
     // one source host means every band would share a colour: colour by service instead
     S.colorBy = new Set(flows.map((f) => f.c)).size <= 1 ? 'svc' : 'src';
     setChoice('colorBy', S.colorBy);
@@ -279,34 +279,13 @@
     ['packets>', 'conversation packets'], ['sessions>', 'sessions in conversation'],
     ['score>', 'triage score, 0 to 100'], ['tag', 'triage tag, e.g. tag:periodic'],
   ];
-  const ALIAS = { client: 'src', source: 'src', server: 'dst', dest: 'dst', destination: 'dst', cport: 'sport', service: 'svc', name: 'host', url: 'uri', protocol: 'proto' };
+  const ALIAS = StrayflowFilterEdit.ALIAS;
 
-  function globRe(v) {
-    return new RegExp('^' + v.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$', 'i');
-  }
-  function textMatcher(v) {
-    v = v.toLowerCase();
-    if (v.includes('*')) { const re = globRe(v); return (s) => !!s && re.test(s); }
-    return (s) => !!s && s.toLowerCase().includes(v);
-  }
-  function ipMatcher(v) {
-    const cidr = v.match(/^(\d+\.\d+\.\d+\.\d+)\/(\d+)$/);
-    if (cidr) {
-      const toN = (ip) => ip.split('.').reduce((a, o) => (a * 256) + (+o), 0);
-      const bits = +cidr[2];
-      const base = toN(cidr[1]);
-      const size = Math.pow(2, 32 - bits);
-      const lo = Math.floor(base / size) * size;
-      return (ip) => /^\d+\.\d+\.\d+\.\d+$/.test(ip) && (toN(ip) >= lo && toN(ip) < lo + size);
-    }
-    if (v.includes('*')) { const re = globRe(v); return (ip) => re.test(ip); }
-    if (/[a-z]/i.test(v) && !v.includes(':')) {   // a name where an IP was expected
-      const t = textMatcher(v);
-      return (ip) => !!D.names[ip] && D.names[ip].some(t);
-    }
-    if (v.endsWith('.') || v.endsWith(':')) return (ip) => ip.startsWith(v);
-    return (ip) => ip === v.toLowerCase();
-  }
+  const FE = StrayflowFilterEdit;
+  const { textMatcher } = FE;
+  // an address, range, glob or name; a comma list means any of them (src:10.0.0.1,10.0.0.2)
+  const ipMatcher = (v) => FE.anyOf(v, (x) => FE.ipMatcher(x, D.names));
+  const anyText = (v) => FE.anyOf(v, textMatcher);
   function portMatcher(v) {
     const parts = v.split(',').map((p) => {
       const r = p.match(/^(\d+)-(\d+)$/);
@@ -361,19 +340,19 @@
         field = ALIAS[field] || field;
         const v = kv[2];
         switch (field) {
-          case 'src': { const t = ipMatcher(v); m = (f) => t(f.c); break; }
-          case 'dst': { const t = ipMatcher(v); m = (f) => t(f.s); break; }
-          case 'ip': { const t = ipMatcher(v); m = (f) => t(f.c) || t(f.s); break; }
+          case 'src': { const t = ipMatcher(v); m = t && ((f) => t(f.c)); break; }
+          case 'dst': { const t = ipMatcher(v); m = t && ((f) => t(f.s)); break; }
+          case 'ip': { const t = ipMatcher(v); m = t && ((f) => t(f.c) || t(f.s)); break; }
           case 'sport': { const t = portMatcher(v); m = t && ((f) => t(f.cp)); break; }
           case 'dport': { const t = portMatcher(v); m = t && ((f) => t(f.sp)); break; }
           case 'port': { const t = portMatcher(v); m = t && ((f) => t(f.cp) || t(f.sp)); break; }
           case 'proto': { const lv = v.toLowerCase(); m = (f) => f.pn === lv || String(f.proto) === lv; break; }
           case 'svc': {
-            const lv = v.toLowerCase();
-            m = (f) => f.svc === lv || f.svc.split('/')[0] === lv || f.sname === lv;
+            const lvs = v.toLowerCase().split(',').filter(Boolean);
+            m = lvs.length ? (f) => lvs.some((lv) => f.svc === lv || f.svc.split('/')[0] === lv || f.sname === lv) : null;
             break;
           }
-          case 'host': { const t = textMatcher(v); m = (f) => t(f.name) || t(f.sni) || (!!f.http && f.http.some((h) => t(h.host))) || (!!D.names[f.s] && D.names[f.s].some(t)); break; }
+          case 'host': { const t = anyText(v); if (!t) break; m = (f) => t(f.name) || t(f.sni) || (!!f.http && f.http.some((h) => t(h.host))) || (!!D.names[f.s] && D.names[f.s].some(t)); break; }
           case 'sni': { const t = textMatcher(v); m = (f) => t(f.sni); break; }
           case 'cert': { const t = textMatcher(v); m = (f) => !!f.cert && [f.cert.subject, f.cert.issuer, f.cert.sha256, f.cert.sha1, ...f.cert.names].some(t); break; }
           case 'ja4': { const t = v.includes('*') ? textMatcher(v) : ((lv) => (s) => !!s && s.startsWith(lv))(v.toLowerCase()); m = (f) => t(f.ja4); break; }
@@ -431,7 +410,7 @@
     $('#qbox').title = Q.errors.join('\n');
     const flows = D.flows;
     const mask = new Uint8Array(flows.length);
-    for (let i = 0; i < flows.length; i++) mask[i] = (S.hideGroup && flows[i].grp) || (S.hideList && flows[i].listed) || (S.focusSrc && flows[i].c !== S.focusSrc) ? 0 : (Q.empty || Q.flow(flows[i])) ? 1 : 0;
+    for (let i = 0; i < flows.length; i++) mask[i] = (S.hideGroup && flows[i].grp) || (S.hideList && flows[i].listed) ? 0 : (Q.empty || Q.flow(flows[i])) ? 1 : 0;
 
     let W = null;
     if (S.win) {
@@ -697,7 +676,7 @@
     const quick = buildGraph(view, H0);   // already folding before any layout: no need to lay it out
     let H = H0, L = quick.nodes.some((n) => n.other) ? { g: quick } : oneScreen(H0), pages = null, cap = 0;
     if (L.g.nodes.some((n) => n.other)) { cap = StrayflowPager.capacity(H0); pages = StrayflowPager.paginate(view.convs, cap, opts); }
-    const bar = !!S.focusSrc || (pages && pages.length > 1);
+    const bar = !!pages && pages.length > 1;
     if (bar) {
       H = Math.max(200, H0 - PAGER_H);
       if (!pages) { L = oneScreen(H); if (L.g.nodes.some((n) => n.other)) pages = []; }
@@ -808,8 +787,7 @@
       .on('click', (e, d) => {
         e.stopPropagation();
         if (d.other) { spreadPage(); return; }
-        if (d.col === 's') { focusSource(d.key); return; }
-        select({ type: 'node', key: d.id });
+        clickNode(d, e.shiftKey);
       });
 
     // keep the selection only while it still exists in this view
@@ -826,7 +804,6 @@
     pagerEl.hidden = !bar;
     if (!bar) { pagerEl.innerHTML = ''; return; }
     let h = '';
-    if (S.focusSrc) h += '<button class="chip" id="pfocus" aria-pressed="true" title="Show every source again (Esc)">Only ' + esc(S.focusSrc) + ' ✕</button>';
     const P = VIEW.pages;
     if (P && P.length > 1) {
       const page = P[S.page];
@@ -847,7 +824,6 @@
     e.stopPropagation();
     if (e.target.closest('#pprev')) turnPage(-1);
     else if (e.target.closest('#pnext')) turnPage(1);
-    else if (e.target.closest('#pfocus')) clearFocus();
   });
   function turnPage(dir) {
     if (!VIEW || !VIEW.pages) return;
@@ -867,23 +843,32 @@
     const n = VIEW.pages.filter((p) => p.dests[0] === page.dests[0] && p.parts).length;
     if (n > 1) toast('Spread over ' + n + ' pages');
   }
-  // click a source: show only its traffic, paged the same way; click it again, or Esc, for everything
-  function focusSource(ip) {
-    if (S.focusSrc === ip) { clearFocus(); return; }
-    S.focusSrc = ip;
-    resetPages();
+  // Clicking a node puts it in the filter bar, which is the only place the filter lives: src:, svc: or dst:, replacing
+  // only that field. Shift adds it to the field instead (src:a,b). The same click again, or Esc, takes it back out.
+  // While Shift is held the picks only go into the bar (and are outlined), so the nodes stay on screen to pick more;
+  // letting go of Shift applies them all as one change.
+  const FIELD_OF = { s: 'src', v: 'svc', d: 'dst' };
+  let picking = null;   // the filter being built with shift-clicks
+  function clickNode(nd, shift) {
+    clearTimeout(qTimer);
+    const field = FIELD_OF[nd.col];
+    const q = FE.click(picking != null ? picking : qEl.value.trim(), field, nd.key, shift);
+    S.lastClick = FE.has(q, field, nd.key).shown ? { field, value: nd.key } : null;
+    if (shift) {
+      picking = q; qEl.value = q;
+      gNodes.selectAll('g.nd').classed('picked', (d) => !d.other && FE.has(q, FIELD_OF[d.col], d.key).shown);
+      return;
+    }
+    picking = null;
     S.hover = null; hideTip();
-    S.sel = { type: 'node', key: 's:' + ip };
+    S.sel = { type: 'node', key: nd.id };
     detail.classList.add('open');
-    render({ timeline: true });
-  }
-  function clearFocus() {
-    if (!S.focusSrc) return;
-    const was = S.focusSrc;
-    S.focusSrc = null;
-    resetPages();
-    if (S.sel && S.sel.type === 'node' && S.sel.key === 's:' + was) S.sel = null;
-    render({ timeline: true });
+    applyQuery(q);
+    if (!S.sel && VIEW.pages) {   // added with shift, it may be on a later page: go there
+      const col = COLS.find((x) => x.k === nd.col);
+      const i = VIEW.pages.findIndex((p) => p.convs.some((c) => col.key(c) === nd.key));
+      if (i > 0) { S.page = i; S.sel = { type: 'node', key: nd.id }; render({ anim: 300 }); }
+    }
   }
 
   function selectionAlive() {
@@ -971,10 +956,11 @@
   }
   function showNodeTip(e, nd) {
     const L = nodeLabel(nd);
-    const title = nd.other ? fmtInt(nd.count) + ' other ' + OTHER_OF[nd.col] + ' of this destination. Click to spread it over more pages' : nd.col === 's' && !VIEW.paged && !S.focusSrc ? nd.key + ' · click to show only this source' : (nd.col === 'd' && D.names[nd.key] ? D.names[nd.key].join(', ') + '  ' + nd.key : nd.key + (L.sub ? ' ' + L.sub : ''));
+    const title = nd.other ? fmtInt(nd.count) + ' other ' + OTHER_OF[nd.col] + ' of this destination. Click to spread it over more pages' : (nd.col === 'd' && D.names[nd.key] ? D.names[nd.key].join(', ') + '  ' + nd.key : nd.key + (L.sub ? ' ' + L.sub : ''));
     tip.innerHTML = '<div class="t">' + esc(title) + '</div>' +
       '<div class="r"><span>' + esc({ bytes: 'Bytes', sent: 'Sent', recv: 'Received', packets: 'Packets', sessions: 'Sessions' }[S.metric]) + '</span><b>' + fmtMetric(nd.raw) + '</b></div>' +
-      '<div class="r"><span>Conversations</span><b>' + fmtInt(nd.convN) + '</b></div>';
+      '<div class="r"><span>Conversations</span><b>' + fmtInt(nd.convN) + '</b></div>' +
+      (nd.other ? '' : '<div class="r"><span>' + (FE.has(S.query, FIELD_OF[nd.col], nd.key).shown ? 'Click to take it out of the filter' : 'Click to filter to it; hold Shift to pick several') + '</span></div>');
     tip.classList.add('on');
     placeTip(e);
   }
@@ -1197,15 +1183,16 @@
     const bc = d3.sum(v.convs, (c) => c.bc), bs = d3.sum(v.convs, (c) => c.bs);
     const hosts = new Set(v.convs.map((c) => c.c)).size;
     let h = '<h2>' + (S.win ? 'Time window' : 'Capture overview') + '</h2>' +
-      '<div class="kicker">' + (S.query ? 'Filtered: <code>' + esc(S.query) + '</code>' : S.focusSrc ? 'Traffic' : 'All traffic') + (S.focusSrc ? ' from <code>' + esc(S.focusSrc) + '</code> only' : '') + (S.win ? ' · ' + fmtClock(new Date(S.win[0] * 1000)) + '–' + fmtClock(new Date(S.win[1] * 1000)) : '') + '</div>' +
+      '<div class="kicker">' + (S.query ? 'Filtered: <code>' + esc(S.query) + '</code>' : 'All traffic') + (S.win ? ' · ' + fmtClock(new Date(S.win[0] * 1000)) + '–' + fmtClock(new Date(S.win[1] * 1000)) : '') + '</div>' +
       '<div class="grid">' +
       '<div class="stat"><div>Sent by sources</div><b>' + fmtBytes(bc) + '</b></div>' +
       '<div class="stat"><div>Received</div><b>' + fmtBytes(bs) + '</b></div>' +
       '<div class="stat"><div>Source hosts</div><b>' + fmtInt(hosts) + '</b></div>' +
       '<div class="stat"><div>Conversations</div><b>' + fmtInt(v.convs.length) + '</b></div></div>';
     h += '<h3>Worth a look</h3>';
-    const arpRows = arpConflictHTML();
-    h += notable.length || arpRows ? arpRows + notable.map((x) => convRow(x.c)).join('') : '<p class="note">Nothing in this view looks unusual.</p>';
+    const arp = arpConflictHTML();
+    h += notable.length || arp.rows ? arp.rows + notable.map((x) => convRow(x.c)).join('') : '<p class="note">Nothing in this view looks unusual.</p>';
+    h += arp.note;
     if (flagged.length > notable.length) h += '<p class="note">' + fmtInt(flagged.length - notable.length) + ' more. <a href="#" data-act="more">Show only conversations that score 15 or higher</a></p>';
     h += '<h3>Top conversations by ' + esc({ bytes: 'bytes', sent: 'bytes sent', recv: 'bytes received', packets: 'packets', sessions: 'sessions' }[S.metric]) + '</h3>';
     h += v.convs.slice(0, 15).map((c) => convRow(c)).join('');
@@ -1214,13 +1201,17 @@
     return h;
   }
 
+  // ARP isn't IP traffic: it has addresses but no ports or services, so only the filter's address parts apply to it
   function arpConflictHTML() {
     const a = D.arp;
-    if (!a || !a.conflicts.length) return '';
-    return a.conflicts.slice(0, 5).map((c) => '<div class="row" style="cursor:default"><span class="sw" style="background:var(--warn)"></span><div class="m">' +
+    if (!a || !a.conflicts.length) return { rows: '', note: '' };
+    const kept = a.conflicts.filter((c) => FE.addressOnly(S.query, c.ip, D.names).keep);
+    const out = a.conflicts.length - kept.length;
+    const note = out ? '<p class="note">' + (out === 1 ? 'One ARP warning is' : fmtInt(out) + ' ARP warnings are') + ' outside this filter. ARP has addresses but no ports or services, so only <code>ip:</code>, <code>src:</code>, <code>dst:</code> and plain words apply to it.</p>' : '';
+    return { note, rows: kept.slice(0, 5).map((c) => '<div class="row" style="cursor:default"><span class="sw" style="background:var(--warn)"></span><div class="m">' +
       '<div>ARP: ' + esc(c.ip) + ' claimed by ' + c.macs.length + ' MACs</div>' +
       c.macs.map((m) => '<div class="mono">' + esc(m.mac) + ' · ' + fmtInt(m.n) + (m.n === 1 ? ' frame' : ' frames') + ' · from ' + fmtClock(new Date(m.first * 1000)) + '</div>').join('') +
-      '<div><span class="tag w">possible ARP spoofing</span></div></div></div>').join('');
+      '<div><span class="tag w">possible ARP spoofing</span></div></div></div>').join('') };
   }
   function l2TipHTML() {
     const m = D.meta, a = D.arp;
@@ -1263,7 +1254,7 @@
     }
     h += '</dl>';
     h += '<div class="grid" style="margin-top:12px"><div class="stat"><div>Sent</div><b>' + fmtBytes(bc) + '</b></div><div class="stat"><div>Received</div><b>' + fmtBytes(bs) + '</b></div></div>';
-    h += '<div class="acts"><button data-act="include" data-f="' + field + '" data-v="' + esc(nd.key) + '">Show only this</button><button data-act="exclude" data-f="' + field + '" data-v="' + esc(nd.key) + '">Hide this</button></div>';
+    if (!nd.other) h += '<div class="acts">' + partButtons(field, nd.key) + '</div>';
     h += '<h3>Conversations (' + convs.length + ')</h3>' + convs.slice(0, 200).map((c) => convRow(c)).join('');
     return h;
   }
@@ -1342,14 +1333,24 @@
       fl.slice(0, 300).map((f) => '<tr><td>' + fmtClock(new Date(f.first * 1000)) + '</td><td>' + (f.cp || '—') + '</td><td>' + fmtDur(f.last - f.first) + '</td><td>' + fmtBytes(f.bc) + '</td><td>' + fmtBytes(f.bs) + '</td><td>' +
         (f.proto === 6 ? (f.rst ? 'reset' : f.fin ? 'closed' : f.synack ? 'open' : f.syn ? 'no reply' : 'mid-stream') : f.pn) + '</td></tr>').join('') +
       '</table></div>' + (fl.length > 300 ? '<p class="note">First 300 of ' + fl.length + ' sessions.</p>' : '');
-    h += '<div class="acts"><button data-act="include-conv" data-k="' + esc(c.key) + '">Show only this</button><button data-act="exclude-conv" data-k="' + esc(c.key) + '">Hide this</button><button data-act="copy-conv" data-k="' + esc(c.key) + '">Copy as JSON</button></div>';
+    const inQ = [['src', c.c], ['dst', c.s], ['svc', c.svc]].some(([f, v]) => { const x = FE.has(S.query, f, v); return x.shown || x.hidden; });
+    h += '<div class="acts"><button data-act="hide" data-f="dst" data-v="' + esc(c.s) + '" title="Add !dst:' + esc(c.s) + ' to the filter">Hide destination</button>' +
+      '<button data-act="clear-conv" data-k="' + esc(c.key) + '"' + (inQ ? '' : ' disabled') + ' title="' + (inQ ? 'Take its source, service and destination out of the filter' : 'The filter doesn\'t name it') + '">Clear filter</button>' +
+      '<button data-act="copy-conv" data-k="' + esc(c.key) + '">Copy as JSON</button></div>';
     return h;
+  }
+
+  // "Hide this" adds !field:value to the filter bar; "Clear filter" takes out only what the filter says about this one
+  function partButtons(field, v) {
+    const x = FE.has(S.query, field, v);
+    return '<button data-act="hide" data-f="' + field + '" data-v="' + esc(v) + '" title="Add !' + field + ':' + esc(v) + ' to the filter">Hide this</button>' +
+      '<button data-act="clear-part" data-f="' + field + '" data-v="' + esc(v) + '"' + (x.shown || x.hidden ? '' : ' disabled') + ' title="' + (x.shown || x.hidden ? 'Take ' + field + ':' + esc(v) + ' out of the filter, and nothing else' : 'The filter doesn\'t name it') + '">Clear filter</button>';
   }
 
   function helpHTML() {
     return '<button class="back" data-act="overview">← Overview</button><h2>Filter syntax</h2><div class="help">' +
-      '<p>Type <code>field:value</code> pairs. Different fields must all match; repeating a field means either value. Put <code>!</code> in front to exclude.</p>' +
-      '<p><code>src:192.168.1.42</code> <code>src:192.168.1.0/24</code> <code>dst:*.github.com</code></p>' +
+      '<p>Type <code>field:value</code> pairs. Different fields must all match; repeating a field, or a comma between values, means either value. Put <code>!</code> in front to exclude.</p>' +
+      '<p><code>src:192.168.1.42</code> <code>src:192.168.1.42,192.168.1.40</code> <code>src:192.168.1.0/24</code> <code>dst:*.github.com</code></p>' +
       '<p><code>dport:443</code> <code>dport:8000-9000</code> <code>port:53,853</code> <code>svc:443/udp</code> <code>svc:https</code></p>' +
       '<p><code>host:*google*</code> <code>sni:api.github.com</code> <code>method:POST</code> <code>uri:*firmware*</code> <code>ja4:t13d1516h2</code> <code>cert:*AsyncRAT*</code></p>' +
       '<p><code>proto:udp</code> <code>!proto:icmp</code> <code>!dst:239.255.255.250</code></p>' +
@@ -1362,7 +1363,7 @@
       '<h3>Threat intel</h3><p>Certificates, addresses and names are checked against a built-in list' + (INTEL.builtin ? ' from ' + INTEL.builtin.updated : '') + '. The same button takes a ThreatFox export or your own CSV. Sources: Spamhaus DROP © The Spamhaus Project, abuse.ch SSLBL, ESET, Volexity, Zscaler ThreatLabz, Cisco Talos. <a href="https://github.com/alistair-lamb/strayflow/blob/main/lists/intel-sources.md" target="_blank" rel="noopener">Details and licenses</a></p>' +
       '<h3>Try on the demo</h3>' +
       ['score>=40', 'dport:8443', 'sent>1M', 'proto:udp !dport:443', 'host:*google*', 'method:GET'].map((q) => '<p><a href="#" data-act="try" data-q="' + esc(q) + '"><code>' + esc(q) + '</code></a></p>').join('') +
-      '<h3>Clicks</h3><p>Hover a band or node to trace it. Click for details. Click a source to show only its traffic; click it again or press Esc to show everything. Drag on the timeline to choose a time window, double-click it to clear, ▶ to replay.</p>' +
+      '<h3>Clicks</h3><p>The filter bar holds the whole filter, and clicks edit it. Click a source, service or destination to put it in the filter (<code>src:</code>, <code>svc:</code> or <code>dst:</code>), replacing only that part. Hold Shift and click several to have any of them (<code>src:a,b</code>); they apply when you let go of Shift. Click it again, or press Esc, to take it back out. ↶ by the filter, or Alt+←, undoes the last change, clicked or typed. Clicking a band only opens its details. Hover a band or node to trace it. Drag on the timeline to choose a time window, double-click it to clear, ▶ to replay.</p>' +
       '<h3>Pages</h3><p>When there is more than one screen holds, the diagram splits into pages instead of growing. Each page has a share of the destinations and every source and service that talks to them, so both ends of every band are in view. Page 1 has the highest scores. Turn pages with the arrows under the diagram, or ← and →.</p></div>';
   }
 
@@ -1375,15 +1376,15 @@
     if (act === 'overview') { S.sel = null; applyFocus(); refreshDetail(); }
     else if (act === 'help') select({ type: 'help' });
     else if (act === 'try') setQuery(a.dataset.q);
-    else if (act === 'ja4') setQuery('ja4:' + a.dataset.v);
+    else if (act === 'ja4') setQuery(FE.set(qEl.value.trim(), 'ja4', a.dataset.v));
     else if (act === 'more') addToken('score>=15');
-    else if (act === 'include' || act === 'exclude') addToken((act === 'exclude' ? '!' : '') + a.dataset.f + ':' + a.dataset.v);
-    else if (act === 'include-conv' || act === 'exclude-conv') {
+    else if (act === 'hide') { S.lastClick = null; setQuery(FE.hide(qEl.value.trim(), a.dataset.f, a.dataset.v)); }
+    else if (act === 'clear-part') { S.lastClick = null; setQuery(FE.clear(qEl.value.trim(), a.dataset.f, a.dataset.v)); }
+    else if (act === 'clear-conv') {
       const c = VIEW.convMap.get(a.dataset.k);
       if (!c) return;
-      const bits = ['src:' + c.c, 'dst:' + c.s, 'svc:' + c.svc];
-      if (act === 'include-conv') addToken(bits.join(' '));
-      else toast('Hiding one conversation needs three fields; add !dst:' + c.s + ' or !svc:' + c.svc + ' instead.', 5000);
+      S.lastClick = null;
+      setQuery([['src', c.c], ['dst', c.s], ['svc', c.svc]].reduce((q, [f, v]) => FE.clear(q, f, v), qEl.value.trim()));
     } else if (act === 'copy-conv') {
       const c = VIEW.convMap.get(a.dataset.k);
       copyText(JSON.stringify(convJSON(c), null, 2), 'Conversation copied as JSON');
@@ -1420,7 +1421,38 @@
   const qEl = $('#q');
   const ac = $('#ac');
   let acItems = [], acIdx = -1, qTimer = null;
-  function setQuery(q) { qEl.value = q; S.query = q; resetPages(); render({ timeline: true }); }
+  // Every change to the filter, typed or clicked, comes through here, so Back can undo it
+  const qHist = FE.history(100);
+  function applyPicks() {
+    if (picking == null) return;
+    const q = picking;
+    picking = null;
+    gNodes.selectAll('g.nd').classed('picked', false);
+    if (S.lastClick) { S.sel = { type: 'node', key: { src: 's:', svc: 'v:', dst: 'd:' }[S.lastClick.field] + S.lastClick.value }; detail.classList.add('open'); }
+    applyQuery(q);
+  }
+  window.addEventListener('keyup', (e) => { if (e.key === 'Shift') applyPicks(); });
+  window.addEventListener('blur', applyPicks);
+  const qBack = $('#qback');
+  function applyQuery(q, undoing) {
+    clearTimeout(qTimer);
+    qEl.value = q;
+    if (q === S.query) return;
+    if (!undoing) qHist.push(S.query);
+    qBack.disabled = !qHist.size;
+    S.query = q;
+    resetPages();
+    render({ timeline: true });
+  }
+  function filterBack() {
+    const q = qHist.back();
+    qBack.disabled = !qHist.size;
+    if (q == null) { toast('Nothing to undo'); return; }
+    S.lastClick = null;
+    applyQuery(q, true);
+  }
+  qBack.addEventListener('click', filterBack);
+  function setQuery(q) { applyQuery(q); }
   function addToken(tok) {
     const cur = qEl.value.trim();
     setQuery(cur ? cur + ' ' + tok : tok);
@@ -1467,7 +1499,7 @@
   }
   function applyQuerySoon(ms) {
     clearTimeout(qTimer);
-    qTimer = setTimeout(() => { if (qEl.value !== S.query) { S.query = qEl.value; resetPages(); render({ timeline: true }); } }, ms == null ? 350 : ms);
+    qTimer = setTimeout(() => { if (qEl.value !== S.query) applyQuery(qEl.value); }, ms == null ? 350 : ms);
   }
   qEl.addEventListener('input', () => { updateAC(); applyQuerySoon(); });
   qEl.addEventListener('click', updateAC);
@@ -1638,7 +1670,7 @@
     const g = VIEW.graph;
     return {
       tool: 'strayflow', version: 1, capture: { name: D.name, format: D.meta.format, packets: D.meta.packets, start: new Date(D.t0 * 1000).toISOString(), end: new Date(D.t1 * 1000).toISOString() },
-      view: { query: S.query, metric: S.metric, scale: S.scale, window: S.win ? S.win.map((x) => new Date(x * 1000).toISOString()) : null, source: S.focusSrc, page: VIEW.pages ? { number: S.page + 1, of: VIEW.pages.length } : null },
+      view: { query: S.query, metric: S.metric, scale: S.scale, window: S.win ? S.win.map((x) => new Date(x * 1000).toISOString()) : null, page: VIEW.pages ? { number: S.page + 1, of: VIEW.pages.length } : null },
       sankey: {
         nodes: g.nodes.map((n) => ({ id: n.id, column: { s: 'source', v: 'service', d: 'destination' }[n.col], label: n.other ? 'Other' : n.key, value: n.raw })),
         links: g.links.map((l) => ({ source: l.source.id, target: l.target.id, value: l.path.v })),
@@ -1684,7 +1716,6 @@
   function pageCaption() {
     const bits = [];
     if (VIEW && VIEW.pages && VIEW.pages.length > 1) bits.push('Page ' + (S.page + 1) + ' of ' + VIEW.pages.length);
-    if (S.focusSrc) bits.push('only ' + S.focusSrc);
     return bits.join(' · ');
   }
   async function pngBlob() {   // twice the size on screen, so it stays sharp in a report
@@ -1750,7 +1781,14 @@
   document.addEventListener('keydown', (e) => {
     if (e.target === qEl) return;
     if (e.key === '/') { e.preventDefault(); qEl.focus(); }
-    if (e.key === 'Escape') { S.sel = null; applyFocus(); refreshDetail(); detail.classList.remove('open'); clearFocus(); }
+    if (e.key === 'Escape' && picking != null) { picking = null; qEl.value = S.query; gNodes.selectAll('g.nd').classed('picked', false); return; }
+    if (e.key === 'Escape') {
+      S.sel = null; applyFocus(); detail.classList.remove('open');
+      const lc = S.lastClick;
+      S.lastClick = null;
+      if (lc && FE.has(qEl.value, lc.field, lc.value).shown) applyQuery(FE.remove(qEl.value.trim(), lc.field, lc.value)); else refreshDetail();
+    }
+    if (e.key === 'ArrowLeft' && e.altKey && !e.ctrlKey && !e.metaKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); filterBack(); return; }   // and not the browser's Back, which would leave the page
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
       if (VIEW && VIEW.pages && VIEW.pages.length > 1) { e.preventDefault(); turnPage(e.key === 'ArrowRight' ? 1 : -1); }
     }
