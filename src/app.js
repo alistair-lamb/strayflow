@@ -1253,8 +1253,8 @@
     else if (act === 'try') setQuery(a.dataset.q);
     else if (act === 'ja4') setQuery('ja4:' + a.dataset.v);
     else if (act === 'more') addToken('score>=15');
-    else if (act === 'graph' || act === 'hg-center') openHostGraph(a.dataset.v);
-    else if (act === 'hg-expand') { expandHost(a.dataset.v); refreshDetail(); }
+    else if (act === 'graph') openHostGraph(a.dataset.v);
+    else if (act === 'hg-center') recenter(a.dataset.v);
     else if (act === 'hg-sankey') { closeHostGraph(true); addToken('ip:' + a.dataset.v); }
     else if (act === 'include' || act === 'exclude') addToken((act === 'exclude' ? '!' : '') + a.dataset.f + ':' + a.dataset.v);
     else if (act === 'include-conv' || act === 'exclude-conv') {
@@ -1299,7 +1299,8 @@
   const qEl = $('#q');
   const ac = $('#ac');
   let acItems = [], acIdx = -1, qTimer = null;
-  function setQuery(q) { qEl.value = q; S.query = q; S.extra = { s: 0, v: 0, d: 0 }; render({ timeline: true }); }
+  function setQuery(q) { qEl.value = q; S.query = q; S.extra = { s: 0, v: 0, d: 0 }; filterChanged(); }
+  function filterChanged() { if (HG.on) hgRefilter(); else render({ timeline: true }); }
   function addToken(tok) {
     const cur = qEl.value.trim();
     setQuery(cur ? cur + ' ' + tok : tok);
@@ -1346,7 +1347,7 @@
   }
   function applyQuerySoon(ms) {
     clearTimeout(qTimer);
-    qTimer = setTimeout(() => { if (qEl.value !== S.query) { S.query = qEl.value; S.extra = { s: 0, v: 0, d: 0 }; render({ timeline: true }); } }, ms == null ? 350 : ms);
+    qTimer = setTimeout(() => { if (qEl.value !== S.query) { S.query = qEl.value; S.extra = { s: 0, v: 0, d: 0 }; filterChanged(); } }, ms == null ? 350 : ms);
   }
   qEl.addEventListener('input', () => { updateAC(); applyQuerySoon(); });
   qEl.addEventListener('click', updateAC);
@@ -1474,31 +1475,15 @@
     $('#play').setAttribute('aria-label', 'Pause');
     playLast = 0;
     const sweep = 16000;  // ms for one pass
-    if (HG.on) {   // the host graph: the window grows from its start, revealing connections in the order they began
-      let z = a + (S.win && S.win[1] < D.t1 - 1e-6 ? w : span * 0.005);
-      const grow = (now) => {
-        if (!S.playing) return;
-        if (!playLast) playLast = now;
-        if (now - playLast >= 120) {
-          z += (D.t1 - a) * ((now - playLast) / sweep);
-          playLast = now;
-          if (z >= D.t1) { stopPlay(); tl.brushG.call(tl.brush.move, a > D.t0 ? [tl.x(new Date(a * 1000)), tl.x(new Date(D.t1 * 1000))] : null); return; }   // all of it: the whole capture
-          moveBrush(a, z - a);
-        }
-        playRaf = requestAnimationFrame(grow);
-      };
-      moveBrush(a, z - a);
-      playRaf = requestAnimationFrame(grow);
-      return;
-    }
     const step = (now) => {
       if (!S.playing) return;
       if (!playLast) playLast = now;
       if (now - playLast >= 170) {
-        a += (span - w) * ((now - playLast) / sweep);
+        const next = HGX.playStep(a, w, D.t0, D.t1, now - playLast, sweep);
+        a = next.a;
         playLast = now;
-        if (a + w >= D.t1) { a = D.t1 - w; moveBrush(a, w); stopPlay(); return; }
         moveBrush(a, w);
+        if (next.done) { stopPlay(); return; }
       }
       playRaf = requestAnimationFrame(step);
     };
@@ -1511,188 +1496,184 @@
   $('#play').addEventListener('click', () => (S.playing ? stopPlay() : startPlay()));
 
   // ------------------------------------------------------------ host graph
-  // One host in the middle and everything it talked to around it, worst first. Clicking a neighbour adds its own
-  // neighbours without moving what's already placed. Filters and hide lists apply, and the timeline at the bottom
-  // drives it, as it does the Sankey.
+  // One host in the middle and everything it talked to around it, worst first, on a ring that fills the canvas.
+  // Clicking a neighbour opens its panel; "Put it in the middle", or a double-click, moves the graph to it, and the
+  // breadcrumb (or Backspace) steps back. Only one host is ever in the middle. Filters and hide lists apply, and the
+  // timeline at the bottom drives it, as it does the Sankey; nothing moves while it plays.
   const HGX = StrayflowHostGraph;
-  const HG = { on: false, center: null, nodes: new Map(), edges: new Map(), view: null };
+  const HG = { on: false, center: null, trail: [], limit: HGX.LIMIT, g: null, nodes: new Map(), edges: new Map(), view: null, maxB: 1 };
   const hgSvg = d3.select('#hg');
-  const hgRoot = hgSvg.append('g'), hgEdges = hgRoot.append('g'), hgLabels = hgRoot.append('g'), hgNodes = hgRoot.append('g');
-  const hgZoom = d3.zoom().scaleExtent([0.2, 4]).on('zoom', (e) => hgRoot.attr('transform', e.transform));
+  const hgRoot = hgSvg.append('g'), hgEdges = hgRoot.append('g'), hgLabels = hgRoot.append('g'), hgNodes = hgRoot.append('g'), hgMid = hgRoot.append('g');
+  const hgZoom = d3.zoom().scaleExtent([0.3, 4]).on('zoom', (e) => hgRoot.attr('transform', e.transform));
   hgSvg.call(hgZoom).on('dblclick.zoom', null);
   const hgName = (ip) => (D.names[ip] && D.names[ip][0]) || ip;
+  const hgCtx = document.createElement('canvas').getContext('2d');
+  let hgFonts = null;
+  function hgMeasure(t, kind) {
+    const f = hgFonts || (hgFonts = (() => { const cs = getComputedStyle(document.documentElement); return { sans: cs.getPropertyValue('--sans'), mono: cs.getPropertyValue('--mono') }; })());
+    hgCtx.font = kind === 'edge' ? '600 10.5px ' + f.mono : kind === 'center' ? '650 12.5px ' + f.sans : '11.5px ' + f.sans;
+    return Math.ceil(hgCtx.measureText(t).width) + 1;
+  }
 
+  // from the Sankey: a new trail starting at this host
   function openHostGraph(ip) {
     if (!D) return;
     stopPlay();
-    if (!HG.on) HG.view = computeView({ allTime: true });
+    HG.view = computeView({ allTime: true });
     HG.on = true;
     $('#chart').hidden = true; $('#hgv').hidden = false;
-    HG.center = ip; HG.nodes = new Map(); HG.edges = new Map(); HG.rings = 0;
-    const box = $('#hg').getBoundingClientRect();
-    hgSvg.attr('width', box.width).attr('height', box.height);
-    HG.nodes.set(ip, { id: ip, x: box.width / 2, y: box.height / 2, fx: box.width / 2, fy: box.height / 2, hop: 0, expanded: false, limit: HGX.LIMIT });
-    hgSvg.call(hgZoom.transform, d3.zoomIdentity);
-    $('#hgtitle').textContent = hgName(ip) + (hgName(ip) !== ip ? ' (' + ip + ')' : '');
-    $('#hgnote').textContent = [S.query ? 'filtered: ' + S.query : '', S.hideList ? 'popular sites hidden' : '', S.hideGroup ? 'broadcast hidden' : ''].filter(Boolean).join(' · ');
-    hgEdges.selectAll('*').remove(); hgLabels.selectAll('*').remove(); hgNodes.selectAll('*').remove();
-    expandHost(ip, true);
-    drawTimeline(hgTimelineView());
-    S.sel = { type: 'hnode', key: ip };
-    refreshDetail();
-    detail.classList.add('open');
+    HG.trail = [ip];
+    showHost(ip);
   }
   function closeHostGraph(quiet) {
     stopPlay();
-    HG.on = false;
+    HG.on = false; HG.trail = []; HG.g = null;
     $('#hgv').hidden = true; $('#chart').hidden = false;
     if (S.sel && (S.sel.type === 'hnode' || S.sel.type === 'hedge')) S.sel = null;
     hideTip();
     if (!quiet) render({ anim: 0, timeline: true });
   }
+  // put a neighbour in the middle; the breadcrumb remembers the way back
+  function recenter(ip) {
+    if (!HG.on || ip === HG.center) return;
+    HG.trail.push(ip);
+    showHost(ip);
+  }
+  function hgStepBack(to) {
+    if (!HG.on || HG.trail.length < 2) return;
+    HG.trail = to == null ? HG.trail.slice(0, -1) : HG.trail.slice(0, to + 1);
+    showHost(HG.trail[HG.trail.length - 1]);
+  }
+  function showHost(ip) {
+    HG.center = ip; HG.limit = HGX.LIMIT;
+    S.sel = { type: 'hnode', key: ip };
+    hideTip();
+    hgLayout(true);
+    drawTimeline(hgTimelineView());
+    refreshDetail();
+    detail.classList.add('open');
+  }
+  // the filter changed while the graph is open: same host, new neighbours
+  function hgRefilter() {
+    HG.view = computeView({ allTime: true });
+    hgLayout(false);
+    drawTimeline(hgTimelineView());
+    if (S.sel && S.sel.type !== 'hnode' && S.sel.type !== 'hedge') S.sel = null;
+    if (S.sel && S.sel.key !== HG.center && !HG.nodes.has(S.sel.type === 'hedge' ? S.sel.key.slice(2) : S.sel.key)) S.sel = { type: 'hnode', key: HG.center };
+    refreshDetail();
+  }
   $('#hgback').addEventListener('click', () => closeHostGraph());
-  $('#hgreset').addEventListener('click', () => { if (HG.on) openHostGraph(HG.center); });
+  $('#hgprev').addEventListener('click', () => hgStepBack());
+  $('#hgtitle').addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) hgStepBack(+b.dataset.i); });
+  $('#hgreset').addEventListener('click', () => { if (HG.on) { HG.limit = HGX.LIMIT; hgLayout(true); } });
 
-  function edgeKey(a, b) { return a < b ? a + '|' + b : b + '|' + a; }
-  function expandHost(id, first) {
-    const nd = HG.nodes.get(id);
-    if (!nd || nd.more) return;
-    nd.expanded = true;
-    const all = HGX.neighbours(HG.view.convs, id, hgScore);
-    const { shown, more } = HGX.cut(all, nd.limit);
-    const fresh = shown.filter((n) => !HG.nodes.has(n.key));
-    const c = HG.nodes.get(HG.center), mid = 'more:' + id;
-    // the middle's neighbours go round it in rings, worst at the top; anyone else's fan out away from the middle
-    const atCenter = id === HG.center;
-    const at = atCenter ? HGX.ring(c.x, c.y, fresh.length + (more ? 1 : 0), HG.rings++) : HGX.fan(nd.x, nd.y, c.x, c.y, fresh.length, 95, false);
-    fresh.forEach((n, i) => HG.nodes.set(n.key, { id: n.key, x: at[i][0], y: at[i][1], hop: nd.hop + 1, parent: id, expanded: false, limit: HGX.LIMIT, fresh: !atCenter, placed: atCenter }));
-    for (const n of shown) {
-      const k = edgeKey(id, n.key);
-      if (!HG.edges.has(k)) HG.edges.set(k, { id: k, source: id, target: n.key, from: id, convs: n.convs, score: n.score, bytes: n.bytes, svcs: n.svcs, out: n.out, in: n.in, first: n.first });
-    }
-    if (more) {
-      const [x, y] = atCenter ? at[at.length - 1] : HGX.fan(nd.x, nd.y, c.x, c.y, 1, 150, false)[0];
-      const m = HG.nodes.get(mid);
-      if (m) Object.assign(m, { count: more, x, y, fx: x, fy: y });
-      else {
-        HG.nodes.set(mid, { id: mid, more: true, count: more, parent: id, x, y, hop: nd.hop + 1, fresh: !atCenter });
-        HG.edges.set(mid, { id: mid, source: id, target: mid, more: true, convs: [], score: 0, bytes: 0, svcs: [] });
-      }
-    } else if (HG.nodes.has(mid)) { HG.nodes.delete(mid); HG.edges.delete(mid); }
-    settle();
-    drawHostGraph(true);
-    hgFit();
+  // Lays the graph out to fill the canvas, every time it opens, re-centres, grows or the window changes size.
+  // Play and the time window only hide and show what's here: they never move it.
+  function hgLayout(anim) {
+    const box = $('#hg').getBoundingClientRect();
+    const W = Math.max(320, Math.round(box.width)), H = Math.max(260, Math.round(box.height));
+    hgSvg.attr('width', W).attr('height', H);
+    const all = HGX.neighbours(HG.view.convs, HG.center, hgScore);
+    const { shown, more } = HGX.cut(all, HG.limit);
+    for (const n of shown) n.name = hgName(n.key);
+    HG.g = HGX.draw(W, H, { id: HG.center, name: hgName(HG.center) }, shown, more, hgMeasure);
+    HG.nodes = new Map(HG.g.nodes.map((n) => [n.id, n]));
+    HG.edges = new Map(shown.map((n) => ['e:' + n.key, { id: 'e:' + n.key, to: n.key, convs: n.convs, score: n.score, bytes: n.bytes, svcs: n.svcs, out: n.out, in: n.in }]));
+    HG.maxB = d3.max(shown, (n) => n.bytes) || 1;
+    hgSvg.call(hgZoom.transform, d3.zoomIdentity);
+    hgCrumbs();
+    hgEdges.selectAll('*').remove(); hgLabels.selectAll('*').remove(); hgNodes.selectAll('*').remove(); hgMid.selectAll('*').remove();
+    drawHostGraph();
+    if (anim) hgRoot.attr('opacity', 0).transition('in').duration(260).attr('opacity', 1);
   }
-  // zoom out, never in, until everything with its label is on screen
-  function hgFit() {
-    const ns = Array.from(HG.nodes.values()), m = 160;
-    const x0 = d3.min(ns, (d) => d.x) - m, x1 = d3.max(ns, (d) => d.x) + m, y0 = d3.min(ns, (d) => d.y) - m, y1 = d3.max(ns, (d) => d.y) + m;
-    const W = +hgSvg.attr('width'), H = +hgSvg.attr('height');
-    const k = Math.min(1, W / (x1 - x0), H / (y1 - y0));
-    const tx = W / 2 - k * (x0 + x1) / 2, ty = H / 2 - k * (y0 + y1) / 2;
-    hgSvg.transition('fit').duration(420).call(hgZoom.transform, d3.zoomIdentity.translate(k < 1 ? tx : 0, k < 1 ? ty : 0).scale(k));
-  }
-  // Lays out only what's new: everything already on screen stays pinned. A fixed number of steps, run at once and
-  // only over the new nodes, so even a host with hundreds of neighbours can't keep the page busy.
-  function settle() {
-    const nodes = Array.from(HG.nodes.values()), links = Array.from(HG.edges.values());
-    for (const n of nodes) if (!n.fresh) { n.fx = n.x; n.fy = n.y; }
-    if (!nodes.some((n) => n.fresh)) return;
-    const sim = d3.forceSimulation(nodes)
-      .force('link', d3.forceLink(links).id((d) => d.id).distance((l) => (l.more ? 60 : (l.target.hop || 1) > 1 ? 95 : 170)).strength(0.25))
-      .force('charge', d3.forceManyBody().strength(-260).distanceMax(400))
-      .force('collide', d3.forceCollide(24))
-      .stop();
-    for (let i = 0; i < 160; i++) sim.tick();
-    for (const n of nodes) { n.fresh = false; n.fx = n.x; n.fy = n.y; n.vx = n.vy = 0; }
-    for (const l of links) { l.source = l.source.id || l.source; l.target = l.target.id || l.target; }
+  function hgCrumbs() {
+    const T = HG.trail;
+    $('#hgtitle').innerHTML = T.map((ip, i) => i === T.length - 1 ? '<b title="' + esc(ip) + '">' + esc(hgName(ip)) + '</b>'
+      : '<button class="crumb" data-i="' + i + '" title="Put ' + esc(ip) + ' back in the middle">' + esc(hgName(ip)) + '</button>').join('<span class="sep"> › </span>');
+    $('#hgprev').hidden = T.length < 2;
+    $('#hgnote').textContent = [S.query ? 'filtered: ' + S.query : '', S.hideList ? 'popular sites hidden' : '', S.hideGroup ? 'broadcast hidden' : ''].filter(Boolean).join(' · ');
   }
 
-  function nodeBand(n) {
-    if (n.more) return 'more';
-    let sc = 0;
-    for (const e of HG.edges.values()) if (!e.more && (e.source === n.id || e.target === n.id)) sc = Math.max(sc, e.score);
-    return HGX.band(sc);
-  }
-  // the timeline's window, or the whole capture: a connection shows once it has started, until it has ended before the
-  // window opens. Play grows the window from its start, so connections appear in the order they began.
-  function hgShown(e) { const w = S.win || [D.t0, D.t1]; return e.more || e.convs.some((c) => c.first <= w[1] && c.last >= w[0]); }
   // the timeline's histogram shows this host's own traffic while the graph is open
   function hgTimelineView() {
     const mask = new Uint8Array(D.flows.length), m = HG.view.mask;
     D.flows.forEach((f, i) => { if (m[i] && (f.c === HG.center || f.s === HG.center)) mask[i] = 1; });
     return { mask };
   }
-  function drawHostGraph(anim) {
-    if (!HG.on) return;
-    const t = hgSvg.transition('draw').duration(anim ? 420 : 0);
-    const edges = Array.from(HG.edges.values()), nodes = Array.from(HG.nodes.values());
-    const maxB = d3.max(edges, (e) => e.bytes) || 1;
-    const P = (id) => HG.nodes.get(id);
-    const live = new Set([HG.center]);
-    for (const e of edges) if (!e.more && hgShown(e)) { live.add(e.source); live.add(e.target); }
-    const sel = S.sel || {};
-    const es = hgEdges.selectAll('line').data(edges, (d) => d.id).join(
-      (en) => en.append('line').attr('x1', (d) => P(d.source).x).attr('y1', (d) => P(d.source).y).attr('x2', (d) => P(d.source).x).attr('y2', (d) => P(d.source).y),
-    )
-      .attr('class', (d) => 'hge ' + (d.more ? 'more' : HGX.band(d.score)) + (sel.type === 'hedge' && sel.key === d.id ? ' on' : ''))
-      .classed('off', (d) => d.more ? !live.has(d.source) : !hgShown(d))
-      .attr('stroke-width', (d) => d.more ? 1 : HGX.width(d.bytes, maxB) + (d.score >= HGX.HIGH ? 1.5 : 0))
-      .on('mouseenter', (e, d) => { if (!d.more) { tip.innerHTML = hgEdgeTip(d); tip.classList.add('on'); placeTip(e); } })
-      .on('mousemove', moveTip).on('mouseleave', hideTip)
-      .on('click', (e, d) => { e.stopPropagation(); if (d.more) return; select({ type: 'hedge', key: d.id }); drawHostGraph(); });
-    // the worst on top
-    es.sort((a, b) => (a.score || 0) - (b.score || 0));
-    es.transition(t).attr('x1', (d) => P(d.source).x).attr('y1', (d) => P(d.source).y).attr('x2', (d) => P(d.target).x).attr('y2', (d) => P(d.target).y);
-    const busy = edges.filter((e) => !e.more && hgShown(e)).length > 30;   // once it's crowded, only the ones that score keep their labels
-    hgLabels.selectAll('text').data(edges.filter((e) => !e.more), (d) => d.id).join('text')
-      .attr('class', (d) => 'hgl ' + HGX.band(d.score))
-      .classed('off', (d) => !hgShown(d) || (busy && d.score <= 0))
-      .text((d) => HGX.label(d.svcs))
-      .transition(t).attr('x', (d) => P(d.source).x * 0.4 + P(d.target).x * 0.6).attr('y', (d) => P(d.source).y * 0.4 + P(d.target).y * 0.6 - 3);
-    const ns = hgNodes.selectAll('g.hgn').data(nodes, (d) => d.id).join((en) => {
-      const g = en.append('g').attr('transform', (d) => { const p = P(d.parent) || d; return 'translate(' + p.x + ',' + p.y + ')'; });
-      g.append('circle'); g.append('text');
-      return g;
-    })
-      .attr('class', (d) => 'hgn ' + nodeBand(d) + (d.id === HG.center ? ' center' : '') + (d.expanded ? ' open' : '') + (sel.type === 'hnode' && sel.key === d.id ? ' on' : ''))
-      .classed('off', (d) => d.more ? !live.has(d.parent) : !live.has(d.id))
-      .on('mouseenter', (e, d) => { tip.innerHTML = hgNodeTip(d); tip.classList.add('on'); placeTip(e); })
-      .on('mousemove', moveTip).on('mouseleave', hideTip)
+  // a hidden label shows while its node or edge is hovered
+  function hgPeek(id, on) {
+    hgNodes.selectAll('g.hgn').filter((d) => d.id === id).select('text').classed('peek', on);
+    hgLabels.selectAll('text').filter((d) => d.id === id).classed('peek', on);
+  }
+  // The timeline's window, or the whole capture: a connection shows while it overlaps the window. Play slides the
+  // window at its own width, so connections arrive and leave; one that leaves fades out (see the .off style).
+  function drawHostGraph() {
+    if (!HG.on || !HG.g) return;
+    const g = HG.g, c = g.center, sel = S.sel || {};
+    const win = S.win || [D.t0, D.t1];
+    const live = (d) => d.more || HGX.live(HG.edges.get('e:' + d.id).convs, win);
+    const at = (d, f) => ({ tx: c.x + (d.x - c.x) * f, ty: c.y + (d.y - c.y) * f });
+    hgEdges.selectAll('line').data(g.nodes, (d) => d.id).join('line')
+      .attr('class', (d) => 'hge ' + d.band + (sel.type === 'hedge' && sel.key === 'e:' + d.id ? ' on' : ''))
+      .classed('off', (d) => !live(d))
+      .attr('x1', c.x).attr('y1', c.y).attr('x2', (d) => d.x).attr('y2', (d) => d.y)
+      .attr('stroke-width', (d) => d.more ? 1 : HGX.width(d.bytes, HG.maxB) + (d.score >= HGX.HIGH ? 1.5 : 0))
+      .on('mouseenter', (e, d) => { if (d.more) return; hgPeek(d.id, true); tip.innerHTML = hgEdgeTip(HG.edges.get('e:' + d.id)); tip.classList.add('on'); placeTip(e); })
+      .on('mousemove', moveTip)
+      .on('mouseleave', (e, d) => { hgPeek(d.id, false); hideTip(); })
+      .on('click', (e, d) => { e.stopPropagation(); if (d.more) return; select({ type: 'hedge', key: 'e:' + d.id }); drawHostGraph(); })
+      .sort((a, b) => a.score - b.score);   // the worst on top
+    hgLabels.selectAll('text').data(g.nodes.filter((d) => d.edgeText), (d) => d.id).join('text')
+      .attr('class', (d) => 'hgl ' + d.band + (d.edgeLabel ? '' : ' hide'))
+      .classed('off', (d) => !live(d))
+      .attr('x', (d) => (d.edgeLabel || at(d, 0.55)).tx).attr('y', (d) => (d.edgeLabel || at(d, 0.55)).ty).attr('dy', '0.35em')
+      .text((d) => d.edgeText);
+    const ns = hgNodes.selectAll('g.hgn').data(g.nodes, (d) => d.id).join((en) => { const x = en.append('g'); x.append('circle'); x.append('text'); return x; })
+      .attr('class', (d) => 'hgn ' + d.band + (sel.type === 'hnode' && sel.key === d.id ? ' on' : ''))
+      .classed('off', (d) => !live(d))
+      .attr('transform', (d) => 'translate(' + d.x + ',' + d.y + ')')
+      .on('mouseenter', (e, d) => { hgPeek(d.id, true); tip.innerHTML = hgNodeTip(d); tip.classList.add('on'); placeTip(e); })
+      .on('mousemove', moveTip)
+      .on('mouseleave', (e, d) => { hgPeek(d.id, false); hideTip(); })
       .on('click', (e, d) => {
         e.stopPropagation(); hideTip();
-        if (d.more) { const p = P(d.parent); p.limit += HGX.LIMIT; expandHost(d.parent); return; }
-        if (!d.expanded) expandHost(d.id);
+        if (d.more) { HG.limit += HGX.LIMIT; hgLayout(false); return; }
         select({ type: 'hnode', key: d.id });
         drawHostGraph();
-      });
-    ns.select('circle').attr('r', (d) => d.id === HG.center ? 12 : d.more ? 9 : d.expanded ? 9 : 7);
-    // labels point away from the middle, along the spoke, so a full ring's labels don't run into each other
-    const cx = P(HG.center).x, cy = P(HG.center).y, left = (d) => d.id !== HG.center && d.x < cx - 1;
-    const turn = (d) => { if (d.id === HG.center) return 0; const a = Math.atan2(d.y - cy, d.x - cx) * 180 / Math.PI; return left(d) ? a + 180 : a; };
-    ns.select('text').attr('x', (d) => d.id === HG.center ? 16 : left(d) ? -12 : 12).attr('text-anchor', (d) => left(d) ? 'end' : 'start').attr('dy', '0.35em')
-      .attr('transform', (d) => 'rotate(' + turn(d).toFixed(1) + ')')
-      .text((d) => d.more ? fmtInt(d.count) + ' more' : hgName(d.id));
-    ns.transition(t).attr('transform', (d) => 'translate(' + d.x + ',' + d.y + ')');
-    ns.call(hgDrag);
-    const n = nodes.filter((x) => !x.more && x.id !== HG.center && live.has(x.id)).length;
+      })
+      .on('dblclick', (e, d) => { e.stopPropagation(); if (!d.more) recenter(d.id); });
+    ns.select('circle').attr('r', (d) => d.r);
+    ns.select('text').attr('class', (d) => d.label ? null : 'hide').each(function (d) {
+      const L = d.label || { tx: d.side === 'r' ? d.r + 5 + d.x : d.x - d.r - 5, ty: d.y, anchor: d.side === 'r' ? 'start' : 'end' };
+      d3.select(this).attr('x', L.tx - d.x).attr('y', L.ty - d.y).attr('dy', '0.35em').attr('text-anchor', L.anchor).text(d.text);
+    });
+    // the middle, on top of everything, its label on a solid background so nothing runs through it
+    const m = hgMid.selectAll('g.hgn').data([c], (d) => d.id).join((en) => { const x = en.append('g'); x.append('circle'); x.append('rect').attr('class', 'bg'); x.append('text'); return x; })
+      .attr('class', 'hgn center' + (sel.type === 'hnode' && sel.key === c.id ? ' on' : ''))
+      .attr('transform', 'translate(' + c.x + ',' + c.y + ')')
+      .on('mouseenter', (e) => { tip.innerHTML = '<div class="t">' + esc(hgName(c.id)) + (hgName(c.id) !== c.id ? '  ' + esc(c.id) : '') + '</div><div class="r"><span>In the middle</span></div>'; tip.classList.add('on'); placeTip(e); })
+      .on('mousemove', moveTip).on('mouseleave', hideTip)
+      .on('click', (e) => { e.stopPropagation(); select({ type: 'hnode', key: c.id }); drawHostGraph(); });
+    m.select('circle').attr('r', c.r);
+    m.select('rect').attr('x', c.box.x0 - c.x).attr('y', c.box.y0 - c.y).attr('width', c.box.x1 - c.box.x0).attr('height', c.box.y1 - c.box.y0).attr('rx', 4);
+    m.select('text').attr('x', 0).attr('y', (c.box.y0 + c.box.y1) / 2 - c.y).attr('dy', '0.35em').attr('text-anchor', 'middle').text(c.text);
+    const n = g.nodes.filter((d) => !d.more && live(d)).length;
     $('#hgcount').textContent = fmtInt(n) + (n === 1 ? ' host' : ' hosts');
   }
-  const hgDrag = d3.drag().filter((e) => !e.button)
-    .on('drag', function (e, d) { d.x = d.fx = e.x; d.y = d.fy = e.y; drawHostGraph(); });
   function hgEdgeTip(d) {
-    const other = d.from === d.source ? d.target : d.source;
     const dir = d.out && d.in ? '⇄' : d.out ? '→' : '←';
-    return '<div class="t">' + esc(hgName(d.from)) + ' ' + dir + ' ' + esc(hgName(other)) + '</div>' +
+    return '<div class="t">' + esc(hgName(HG.center)) + ' ' + dir + ' ' + esc(hgName(d.to)) + '</div>' +
       '<div class="r"><span>Services</span><b>' + esc(d.svcs.slice(0, 4).join(', ') + (d.svcs.length > 4 ? ' …' : '')) + '</b></div>' +
       '<div class="r"><span>Score</span><b>' + d.score + '</b></div>' +
       '<div class="r"><span>Traffic</span><b>' + fmtBytes(d.bytes) + '</b></div>' +
       '<div class="r"><span>Conversations</span><b>' + fmtInt(d.convs.length) + '</b></div>';
   }
   function hgNodeTip(d) {
-    if (d.more) return '<div class="t">' + fmtInt(d.count) + ' more hosts</div><div class="r"><span>Click for the next ' + HGX.LIMIT + '</span></div>';
+    if (d.more) return '<div class="t">' + fmtInt(d.more) + ' more hosts</div><div class="r"><span>Click for the next ' + HGX.LIMIT + '</span></div>';
     return '<div class="t">' + esc(hgName(d.id)) + (hgName(d.id) !== d.id ? '  ' + esc(d.id) : '') + '</div>' +
-      '<div class="r"><span>' + (d.expanded ? 'Its connections are showing' : 'Click to show its connections') + '</span></div>';
+      '<div class="r"><span>Worst score</span><b>' + d.score + '</b></div>' +
+      '<div class="r"><span>Traffic</span><b>' + fmtBytes(d.bytes) + '</b></div>' +
+      '<div class="r"><span>Click for details, double-click to put it in the middle</span></div>';
   }
 
   // the panel for a host: its worst score, its tags across everything it did, and its conversations, worst first
@@ -1701,13 +1682,11 @@
     const tags = new Map();
     for (const c of convs) for (const g of D.triage.get(c.key).tags) if (g.warn) tags.set(g.id, (tags.get(g.id) || 0) + 1);
     const top = convs.length ? hgScore(convs[0]) : 0;
-    const nd = HG.nodes.get(ip) || {};
     let h = '<h2 class="mono">' + esc(hgName(ip)) + '</h2><div class="kicker">' + (hgName(ip) !== ip ? esc(ip) + ' · ' : '') + (isMulticast(ip) ? 'multicast / broadcast' : isPrivate(ip) ? 'private' : 'public') + ' · ' + fmtInt(convs.length) + (convs.length === 1 ? ' conversation' : ' conversations') + '</div>';
     if (top) h += '<div><span class="tag s ' + D.triage.get(convs[0].key).level + '" title="Its highest-scoring conversation">' + top + '</span>' + Array.from(tags).sort((a, b) => b[1] - a[1]).map(([id, n]) => '<span class="tag w">' + esc(id) + (n > 1 ? ' ×' + n : '') + '</span>').join('') + '</div>';
     else h += '<p class="note">Nothing this host did scores.</p>';
     if (isPrivate(ip) && D.macs[ip]) h += '<dl class="kv" style="margin-top:10px"><dt>MAC</dt><dd class="mono">' + esc(D.macs[ip]) + '</dd></dl>';
-    h += '<div class="acts">' + (ip !== HG.center ? '<button data-act="hg-center" data-v="' + esc(ip) + '">Put it in the middle</button>' : '') +
-      (!nd.expanded && HG.nodes.has(ip) ? '<button data-act="hg-expand" data-v="' + esc(ip) + '">Show its connections</button>' : '') +
+    h += '<div class="acts">' + (ip !== HG.center ? '<button data-act="hg-center" data-v="' + esc(ip) + '" title="Or double-click it in the graph">Put it in the middle</button>' : '') +
       '<button data-act="hg-sankey" data-v="' + esc(ip) + '">Show it in the Sankey</button></div>';
     h += '<h3>Conversations</h3>' + convs.slice(0, 200).map((c) => convRow(c)).join('');
     return h;
@@ -1716,8 +1695,7 @@
     if (!e) return null;
     if (e.convs.length === 1) return convHTML(e.convs[0]);
     const bc = d3.sum(e.convs, (c) => c.bc), bs = d3.sum(e.convs, (c) => c.bs);
-    const other = e.from === e.source ? e.target : e.source;
-    return '<h2 class="mono" style="font-size:14px">' + esc(hgName(e.from)) + ' ⇄ ' + esc(hgName(other)) + '</h2>' +
+    return '<h2 class="mono" style="font-size:14px">' + esc(hgName(HG.center)) + ' ⇄ ' + esc(hgName(e.to)) + '</h2>' +
       '<div class="kicker">' + e.convs.length + ' conversations between these two</div>' +
       '<div class="grid"><div class="stat"><div>Sent</div><b>' + fmtBytes(bc) + '</b></div><div class="stat"><div>Received</div><b>' + fmtBytes(bs) + '</b></div></div>' +
       '<h3>Conversations</h3>' + e.convs.slice().sort((a, b) => hgScore(b) - hgScore(a) || b.v - a.v).slice(0, 200).map((c) => convRow(c)).join('');
@@ -1725,7 +1703,8 @@
   const hgScore = (c) => D.triage.get(c.key).score;
 
   hgSvg.on('click', () => { if (S.sel && S.sel.key !== HG.center) { S.sel = { type: 'hnode', key: HG.center }; refreshDetail(); drawHostGraph(); } });
-  new ResizeObserver(() => { if (HG.on) { const b = $('#hg').getBoundingClientRect(); hgSvg.attr('width', b.width).attr('height', b.height); drawTimeline(hgTimelineView()); } }).observe($('#hgv'));
+  let hgRoT = 0;
+  new ResizeObserver(() => { if (HG.on) { clearTimeout(hgRoT); hgRoT = setTimeout(() => { if (HG.on) { hgLayout(false); drawTimeline(hgTimelineView()); } }, 80); } }).observe($('#hgv'));
 
   // ------------------------------------------------------------ export
   function convJSON(c) {
@@ -1851,6 +1830,7 @@
   document.addEventListener('keydown', (e) => {
     if (e.target === qEl) return;
     if (e.key === '/') { e.preventDefault(); qEl.focus(); }
+    if (e.key === 'Backspace' && HG.on && HG.trail.length > 1 && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); hgStepBack(); return; }
     if (e.key === 'Escape' && HG.on) { if (S.sel && S.sel.key !== HG.center) { S.sel = { type: 'hnode', key: HG.center }; refreshDetail(); drawHostGraph(); } else closeHostGraph(); return; }
     if (e.key === 'Escape') { S.sel = null; applyFocus(); refreshDetail(); detail.classList.remove('open'); }
     if (e.key === ' ' && e.target === document.body) { e.preventDefault(); S.playing ? stopPlay() : startPlay(); }
