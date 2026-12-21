@@ -372,7 +372,7 @@ npm test           # all tests
 npm run demo       # regenerate the synthetic capture
 ```
 
-Source lives in `src/`: `parser.js` (pure JS, also runs under Node), `quic.js`, `ja4.js` and `cert.js` (QUIC's first packets, fingerprints, certificates), `zeek.js` and `session.js` (the other file formats), `open.js` (works out which is which), `triage.js` (tags and score), `intel.js` (threat lists), `exclude.js` (hiding listed sites), `viewlink.js` (shared views), `pager.js` (splitting a crowded diagram into pages), `carve.js` (picking and writing packets for `strayflow carve`), `hostgraph.js` (the host graph's data and layout), `hunt.js` (SIEM hunt queries) and `lookup.js` (look-up links), `query.js` (the filter language) and `filteredit.js` (editing the filter), which also run under Node, `app.js` (the viewer) and `index.html` (layout and styles).
+Source lives in `src/`: `parser.js` (pure JS, also runs under Node), `quic.js`, `ja4.js` and `cert.js` (QUIC's first packets, fingerprints, certificates), `zeek.js` and `session.js` (the other file formats), `open.js` (works out which is which), `triage.js` (tags and score), `intel.js` (threat lists), `exclude.js` (hiding listed sites), `viewlink.js` (shared views), `pager.js` (splitting a crowded diagram into pages), `carve.js` (picking and writing packets for `strayflow carve`), `hostgraph.js` (the host graph's data and layout), `hunt.js` (SIEM hunt queries) and `lookup.js` (look-up links), `query.js` (the filter language) and `filteredit.js` (editing the filter), which also run under Node, `app/` (the viewer, in numbered parts that the build joins into one block) and `index.html` (layout and styles).
 
 ## Limits
 

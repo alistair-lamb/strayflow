@@ -2,7 +2,7 @@
 // the triage and exclusion rules, the site lists, the threat intel, the viewer and the gzipped demo capture inlined. No network needed to run it.
 //   node build.mjs            -> with the demo capture
 //   node build.mjs --no-demo  -> without it (smaller)
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 
 const r = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
@@ -16,6 +16,9 @@ const vendor = (p) => {
 };
 
 let html = r('./src/index.html');
+// the viewer is one block of code, kept in src/app/ as numbered parts by what they do
+const app = '/* strayflow viewer: d3 + d3-sankey, no server, no network.\n * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow */\n{\n  \'use strict\';\n' +
+  readdirSync(new URL('./src/app/', import.meta.url)).filter((f) => f.endsWith('.js')).sort().map((f) => r('./src/app/' + f)).join('\n') + '}\n';
 const version = JSON.parse(r('./package.json')).version;
 const withDemo = !process.argv.includes('--no-demo');
 const demo = withDemo ? gzipSync(readFileSync(new URL('./demo/demo.pcap', import.meta.url)), { level: 9 }).toString('base64') : '';
@@ -46,7 +49,7 @@ html = html
   .replace('<!--THREATS-->', () => gzipSync(r('./lists/intel.json'), { level: 9 }).toString('base64'))
   .replace('<!--NETWORKS-->', () => r('./lists/owner-networks.txt').trim())
   .replace('<!--DYNDNS-->', () => r('./lists/dynamic-dns.txt').trim())
-  .replace('<!--APP-->', () => safe(r('./src/app.js')))
+  .replace('<!--APP-->', () => safe(app))
   .replace('<!--DEMO-->', () => demo)
   .replace('<!--VERSION-->', () => version);
 
