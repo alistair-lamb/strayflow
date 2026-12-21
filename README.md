@@ -40,7 +40,7 @@ These are real malware traffic captures published for training. They aren't incl
 | **Sankey of conversations** | Each band is a conversation: same source IP, destination IP, destination port and protocol. Its width is bytes, bytes sent, bytes received, packets or sessions (you choose), on a linear, √ or log scale so small flows stay visible. |
 | **Trace and drill down** | Hover any band or node to light up its full path. Click it for the details: bytes and packets in each direction, every session with its timing and TCP state, DNS names, TLS SNI and ALPN, HTTP requests and user agents, and the source MAC for local hosts. |
 | **Names, not just IPs** | Destinations are labeled from DNS answers seen in the capture, falling back to TLS or QUIC SNI and HTTP `Host`. So names show up even when the browser encrypts its DNS. |
-| **Timeline replay** | A mirrored sent/received histogram sits under the chart. Drag across it to pick a time window and the Sankey re-flows to show only that slice. Press ▶ to replay the whole capture through a sliding window. |
+| **Timeline replay** | A mirrored sent/received histogram sits under the chart. Drag across it to pick a time window and the Sankey re-flows to show only that slice; the window goes into the filter bar as `time:19:00:01-19:05:29`. Press ▶ to replay the whole capture through a sliding window. |
 | **Query bar** | `src:192.168.1.0/24 dport:443 host:*github* !proto:udp bytes>1M`, with autocomplete from the capture's own values. It holds the whole filter: clicking a node writes into it, and ↶ (or Alt+←) undoes the last change. [Clicks](#clicks-and-the-filter-bar). |
 | **Built-in triage** | Conversations get tags for beaconing, missing DNS lookups, odd TLS and more. Each tag adds points, and "Worth a look" puts whatever stacks up the most at the top. [How the score works](#how-the-score-works). |
 | **Threat intel** | Checks certificates, addresses and names against a built-in list of known-bad ones, offline. Drop in a ThreatFox export to add your own. [Details](#threat-intel). |
@@ -51,7 +51,7 @@ These are real malware traffic captures published for training. They aren't incl
 | **Fits the screen** | A capture with more than one screen holds splits into pages instead of growing. Each page has a share of the destinations plus every source and service that talks to them, so both ends of every band are always in view, and page 1 has the highest scores. Turn pages with the arrows under the diagram or ← →. |
 | **Inside the handshake** | JA4 fingerprints for TLS and QUIC, and server certificates up to TLS 1.2. Click a fingerprint to see everything that client software talked to. |
 | **Zeek logs and huge captures** | Open `conn.log` directly, or use the [command line](#big-captures-and-the-command-line) to turn gigabytes into a small file that opens in seconds. |
-| **Export and share** | The diagram as PNG or SVG, the view as JSON, or a link that carries your filter and settings but nothing from the capture. |
+| **Export and share** | The diagram as PNG or SVG, the view as JSON, or a link to the view. [Links](#links-to-a-view). |
 
 ## Filter syntax
 
@@ -70,8 +70,19 @@ Different fields must all match. Repeating a field, or a comma between values, m
 | `bytes` `sent` `recv` `packets` `sessions` | size tests on whole conversations | `bytes>1M` `sent>500k` `sessions>=10` |
 | `score` | triage score, 0 to 100 | `score>=60` |
 | `tag` | triage tag (names are in the table below) | `tag:periodic` `!tag:http` |
+| `time` | the time window, on this computer's clock; the timeline writes it when you drag, and typing it moves the timeline. Dates appear when the capture runs past midnight; captures under two minutes get milliseconds | `time:19:00:01-19:05:29` `time:2026-12-13T23:58:00-2026-12-14T00:03:00` |
 
 A bare word searches addresses, names, SNI, and HTTP hosts and paths. Press `/` to jump to the filter bar, `Esc` to clear the selection, and `Space` to play or pause.
+
+### Links to a view
+
+**Copy link** (the 🔗 by the filter bar, or Export → Copy link to this view) gives an address that opens this view: the filter with its time window, the page, Bytes/Sent/…, Lin/√/Log, By source/By service, and in the host graph which host is in the middle. It all sits after the `#`, which browsers never send to a server. No traffic or capture data is in it, only an 8-digit fingerprint of the capture (from its packet count, first and last packet times and first and last sessions), so the view can wait for the right capture:
+
+- Opened on the capture it was made from, the view applies at once.
+- Opened anywhere else, it says "Load the capture this link was made from" and applies when that capture is loaded.
+- Loading a different capture shows a warning and asks before applying the view.
+
+The address bar follows the view as you change it, so the browser's Back and Forward step through your views and a bookmark keeps one. Links from before 0.8.0 still open.
 
 ### Clicks and the filter bar
 
@@ -82,9 +93,10 @@ The filter bar is the only place the filter lives, and clicks edit it, so what y
 - Click the same node again, or press Esc, to take out what the click added.
 - ↶ by the filter bar, or Alt+←, undoes the last change, whether you clicked or typed it. ✕ clears everything.
 - In a node's panel, **Hide this** adds `!dst:…` (or the matching field) and **Clear filter** takes out only that node's part.
-- Clicking a band only opens its details; it doesn't change the filter.
+- Clicking anywhere on a band selects it and opens its details; it doesn't change the filter. Thin bands are easy to hit too. Click empty space, or press Esc, to let go.
+- Dragging on the timeline writes the window into the bar as a `time:` term; editing or deleting the term moves the timeline, and double-clicking the timeline takes it out. A whole drag is one step for ↶.
 
-Everything follows the filter: the diagram and its pages, the panel's summaries, and the exports. An ARP warning has an address but no ports or services, so only `ip:`, `src:`, `dst:` and plain words apply to it; the panel says when the filter leaves one out.
+Everything follows the filter: the diagram and its pages, the panel (after every change, a click, a typed edit, Back, Esc or a new time window), and the exports. An ARP warning has an address but no ports or services, so only `ip:`, `src:`, `dst:` and plain words apply to it; the panel says when the filter leaves one out.
 
 ## How the score works
 

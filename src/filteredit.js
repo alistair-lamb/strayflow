@@ -144,6 +144,7 @@
     const groups = new Map();
     for (const t of ts) {
       let hit;
+      if (t.field === 'time') continue;
       if (t.field && ADDRESS.has(t.field)) { const m = anyOf(t.vals.join(','), (v) => ipMatcher(v, names)); hit = !!m && m(ip); }
       else if (!t.field && !/[<>=]/.test(t.text)) {
         const w = t.text.replace(/^[!-]/, '').replace(/"/g, '');
@@ -157,7 +158,58 @@
     return { keep: Array.from(groups.values()).every((g) => (g.neg ? !g.hit : g.hit)), why: 'address' };
   }
 
-  const api = { ALIAS, LISTS, terms, has, values, set, add, remove, hide, clear, click, history, globRe, textMatcher, ipMatcher, anyOf, addressOnly };
+  // ---- the time window, written in the filter as time:19:00:01-19:05:29 (local clock, as the timeline shows it), with
+  // dates when the capture runs past midnight: time:2026-12-13T23:58:00-2026-12-14T00:03:00. Captures shorter than two
+  // minutes get milliseconds. t0, t1: the capture's first and last packet, in seconds since 1970.
+  const pad = (n, w) => String(n).padStart(w || 2, '0');
+  const dayOf = (t) => { const d = new Date(t * 1000); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+  function clock(t, ms, withDay) {
+    const d = new Date(t * 1000);
+    return (withDay ? dayOf(t) + 'T' : '') + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) + (ms ? '.' + pad(d.getMilliseconds(), 3) : '');
+  }
+  // a window -> the token's value. The start rounds down and the end up, so the window never shrinks.
+  function formatTime(win, t0, t1) {
+    const ms = t1 - t0 < 120, step = ms ? 0.001 : 1;
+    const a = Math.floor(win[0] / step + 1e-6) * step, b = Math.ceil(win[1] / step - 1e-6) * step;
+    const days = dayOf(t0) !== dayOf(t1);
+    return clock(a, ms, days) + '-' + clock(b, ms, days);
+  }
+  const SIDE = '(?:(\\d{4})-(\\d{2})-(\\d{2})T)?(\\d{1,2}):(\\d{2})(?::(\\d{2})(?:\\.(\\d{1,3}))?)?';
+  const TIME = new RegExp('^' + SIDE + '-' + SIDE + '$');
+  // the token's value -> [start, end] in seconds, or null if it doesn't read as a window. A side with no date is on the
+  // capture's first day (or the next, when the capture runs past midnight and the time comes before it started).
+  function parseTime(v, t0, t1) {
+    const m = TIME.exec(String(v).trim());
+    if (!m) return null;
+    const at = (g, base) => {
+      const [y, mo, d, h, mi, s, f] = g;
+      if (+h > 23 || +mi > 59 || +(s || 0) > 59) return NaN;
+      const ref = new Date(base * 1000);
+      const day = y ? new Date(+y, +mo - 1, +d) : new Date(ref.getFullYear(), ref.getMonth(), ref.getDate());
+      day.setHours(+h, +mi, +(s || 0), f ? +f.padEnd(3, '0') : 0);
+      return { t: day.getTime() / 1000, dated: !!y };
+    };
+    const A = at(m.slice(1, 8), t0), B = at(m.slice(8, 15), t0);
+    if (Number.isNaN(A.t) || Number.isNaN(B.t) || A.t == null || B.t == null) return null;
+    let a = A.t, b = B.t;
+    const days = dayOf(t0) !== dayOf(t1);
+    if (!A.dated && a < t0 - 1 && days) a += 86400;
+    if (!B.dated) { b = at(m.slice(8, 15), a).t; if (b <= a && days) b += 86400; }
+    return b > a ? [a, b] : null;
+  }
+  // the time term's value, or null; and the filter with it set (or taken out, with null)
+  function timeOf(q) { const t = terms(q).filter((x) => x.field === 'time' && !x.neg); return t.length ? t[t.length - 1].vals[0] : null; }
+  function setTime(q, value) {
+    const ts = terms(q);
+    const first = ts.find((t) => t.field === 'time');
+    for (const t of ts) if (t.field === 'time') t.gone = true;
+    if (value != null) {
+      if (first) { first.gone = false; first.neg = false; first.vals = [value]; first.dirty = true; } else ts.push(term('time', value));
+    }
+    return join(ts);
+  }
+
+  const api = { ALIAS, LISTS, terms, has, values, set, add, remove, hide, clear, click, history, globRe, textMatcher, ipMatcher, anyOf, addressOnly, formatTime, parseTime, timeOf, setTime };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.StrayflowFilterEdit = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);
