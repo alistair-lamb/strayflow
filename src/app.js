@@ -748,6 +748,7 @@
       .on('mouseenter', (e, d) => { S.hover = { type: 'node', key: d.id }; applyFocus(); showNodeTip(e, d); })
       .on('mousemove', moveTip)
       .on('mouseleave', () => { S.hover = null; applyFocus(); hideTip(); })
+      .on('contextmenu', (e, d) => { if (d.col !== 'v' && !d.other) openLookupMenu(e, d.key); })
       .on('click', (e, d) => {
         e.stopPropagation();
         if (d.other) { S.extra[d.col] += 20; render(); return; }
@@ -1133,6 +1134,7 @@
       h += '<dt>Service</dt><dd>' + esc(nd.key === '443/udp' ? 'quic' : SERVICES[p] || 'unknown') + '</dd>';
     }
     h += '</dl>';
+    if (nd.col !== 'v' && !nd.other) h += lookupHTML(nd.key);
     h += '<div class="grid" style="margin-top:12px"><div class="stat"><div>Sent</div><b>' + fmtBytes(bc) + '</b></div><div class="stat"><div>Received</div><b>' + fmtBytes(bs) + '</b></div></div>';
     h += '<div class="acts"><button data-act="include" data-f="' + field + '" data-v="' + esc(nd.key) + '">Show only this</button><button data-act="exclude" data-f="' + field + '" data-v="' + esc(nd.key) + '">Hide this</button></div>';
     h += '<h3>Conversations (' + convs.length + ')</h3>' + convs.slice(0, 200).map((c) => convRow(c)).join('');
@@ -1188,6 +1190,7 @@
       '<dt>First seen</dt><dd>' + fmtStamp(new Date(c.first * 1000)) + '</dd>' +
       '<dt>Last seen</dt><dd>' + fmtStamp(new Date(c.last * 1000)) + '</dd>' +
       '<dt>Span</dt><dd>' + fmtDur(c.last - c.first) + '</dd></dl>';
+    h += lookupHTML(c.c, 'Source') + lookupHTML(c.s, 'Destination');
     const certs = Array.from(new Map(fl.filter((f) => f.cert).map((f) => [f.cert.sha256, f.cert])).values());
     const tlsv = Array.from(new Set(fl.map((f) => f.tlsv).filter(Boolean))).map((v) => TLS_NAME[v] || v.toString(16)).join(', ');
     if (certs.length || tlsv) {
@@ -1247,6 +1250,7 @@
     else if (act === 'try') setQuery(a.dataset.q);
     else if (act === 'ja4') setQuery('ja4:' + a.dataset.v);
     else if (act === 'more') addToken('score>=15');
+    else if (act === 'copy-ind') copyText(a.dataset.v, 'Copied ' + a.dataset.v);
     else if (act === 'include' || act === 'exclude') addToken((act === 'exclude' ? '!' : '') + a.dataset.f + ':' + a.dataset.v);
     else if (act === 'include-conv' || act === 'exclude-conv') {
       const c = VIEW.convMap.get(a.dataset.k);
@@ -1484,6 +1488,41 @@
   }
   $('#play').addEventListener('click', () => (S.playing ? stopPlay() : startPlay()));
 
+  // ------------------------------------------------------------ look-up links
+  // Reputation pages for a host's address and names, as plain links. Nothing is looked up until a link is clicked,
+  // and the site isn't told which page sent you (rel="noreferrer"). Inside addresses get no address look-ups.
+  const linkHTML = (l) => '<a href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">' + esc(l.name) + '</a>';
+  const copyHTML = (v) => '<button data-act="copy-ind" data-v="' + esc(v) + '" title="Copy ' + esc(v) + ', to look it up yourself">Copy</button>';
+  function lookupHTML(ip, label) {
+    const r = StrayflowLookup.forHost(ip, D.names[ip]);
+    if (!r.items.length && !label) return r.skipped ? '<h3>Look up</h3><p class="note">Nothing to look up: ' + esc(ip) + ' is a ' + esc(r.skipped) + ' address, and no public name was seen for it.</p>' : '';
+    if (!r.items.length) return '';
+    return '<h3>Look up' + (label ? ' · ' + esc(label.toLowerCase()) : '') + '</h3>' +
+      r.items.map((i) => '<div class="lk"><span class="mono">' + esc(i.value) + '</span><span>' + i.links.map(linkHTML).join('') + copyHTML(i.value) + '</span></div>').join('') +
+      (r.skipped ? '<p class="note">No look-ups for the address itself: it is ' + esc(r.skipped) + '.</p>' : '') +
+      '<p class="note">Each opens the site in a new tab. Nothing is sent until you click.</p>';
+  }
+  const lookupMenu = $('#lookupMenu');
+  function openLookupMenu(e, ip) {
+    e.preventDefault(); e.stopPropagation();
+    hideTip();
+    const r = StrayflowLookup.forHost(ip, D.names[ip]);
+    lookupMenu.innerHTML = '<div class="lh">Look up</div>' + (r.items.length
+      ? r.items.map((i) => '<div class="lv mono">' + esc(i.value) + '</div>' + i.links.map(linkHTML).join('') + copyHTML(i.value)).join('')
+      : '<div class="lv">' + esc(ip) + ' is a ' + esc(r.skipped || 'local') + ' address, with no public name: nothing to look up.</div><div class="lv">' + copyHTML(ip) + '</div>');
+    lookupMenu.classList.add('on');
+    const w = lookupMenu.offsetWidth, h = lookupMenu.offsetHeight;
+    lookupMenu.style.left = Math.max(4, Math.min(e.clientX, window.innerWidth - w - 4)) + 'px';
+    lookupMenu.style.top = Math.max(4, Math.min(e.clientY, window.innerHeight - h - 4)) + 'px';
+  }
+  lookupMenu.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act=copy-ind]');
+    if (b) copyText(b.dataset.v, 'Copied ' + b.dataset.v);
+    lookupMenu.classList.remove('on');   // a link still opens: its own click isn't stopped
+  });
+  for (const ev of ['pointerdown', 'click', 'wheel', 'resize', 'blur']) window.addEventListener(ev, (e) => { if (!(e.target instanceof Node && lookupMenu.contains(e.target))) lookupMenu.classList.remove('on'); }, true);
+  lookupMenu.addEventListener('contextmenu', (e) => e.preventDefault());
+
   // ------------------------------------------------------------ export
   function convJSON(c) {
     const fl = c.flows.map((i) => D.flows[i]);
@@ -1605,6 +1644,7 @@
   document.addEventListener('keydown', (e) => {
     if (e.target === qEl) return;
     if (e.key === '/') { e.preventDefault(); qEl.focus(); }
+    if (e.key === 'Escape' && lookupMenu.classList.contains('on')) { lookupMenu.classList.remove('on'); return; }
     if (e.key === 'Escape') { S.sel = null; applyFocus(); refreshDetail(); detail.classList.remove('open'); }
     if (e.key === ' ' && e.target === document.body) { e.preventDefault(); S.playing ? stopPlay() : startPlay(); }
   });

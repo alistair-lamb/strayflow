@@ -49,6 +49,7 @@ These are real malware traffic captures published for training. They aren't incl
 | **Hide the noise** | One click hides broadcast and multicast traffic, detected from the destination MAC as well as the IP range. |
 | **Light or dark** | Light by default, dark one click away; the choice is remembered. |
 | **Fits the screen** | Each column shows as many nodes as fit and folds the long tail into an **Other (n)** node. Click it to expand. |
+| **Look it up** | A host's panel, a connection's details and a right-click on a host give links to its page on VirusTotal, AbuseIPDB, urlscan.io and Shodan, for the address and any name it was seen under, plus Copy. [Details](#look-up-links). |
 | **Inside the handshake** | JA4 fingerprints for TLS and QUIC, and server certificates up to TLS 1.2. Click a fingerprint to see everything that client software talked to. |
 | **Zeek logs and huge captures** | Open `conn.log` directly, or use the [command line](#big-captures-and-the-command-line) to turn gigabytes into a small file that opens in seconds. |
 | **Export and share** | The diagram as PNG or SVG, the view as JSON, or a link that carries your filter and settings but nothing from the capture. |
@@ -193,6 +194,19 @@ A 5.6 GB capture took 19 seconds and 204 MB of memory, and became a 1.4 MB file.
 
 **Zeek logs** open in the viewer too. `conn.log` is enough; select `dns.log`, `ssl.log`, `http.log` and `x509.log` along with it for names, TLS details, requests and certificates. Tab-separated and JSON logs both work. The logs only have totals per session, so the timeline is an estimate, and check-ins inside one connection can't be seen.
 
+## Look-up links
+
+The look-ups are plain links. strayflow never sends an address or a name anywhere by itself: nothing leaves your machine until you click one, and then only that one indicator, to that one site, in a new tab that isn't told which page sent it (`rel="noopener noreferrer"`). Inside addresses (private, loopback, link-local, carrier-grade NAT, multicast, IPv6 unique local) get no address look-ups, since they mean nothing outside your network; a public name seen for them still gets its own. **Copy** puts the indicator on the clipboard, for when a link can't open.
+
+| Site | Addresses | Names |
+|---|---|---|
+| VirusTotal | `virustotal.com/gui/ip-address/<ip>` | `virustotal.com/gui/domain/<name>` |
+| AbuseIPDB | `abuseipdb.com/check/<ip>` | |
+| urlscan.io | search `ip:"<ip>"` | search `domain:"<name>"` (scans that contacted it) |
+| Shodan | `shodan.io/host/<ip>` | |
+
+Pulling reputation scores in automatically, with your own API keys, could come later as an opt-in setting. It isn't there now.
+
 ## Threat intel
 
 Behavior finds what nobody has reported yet. Lists add a name to what somebody has. strayflow carries a small one, gathered daily from sources that check their work: malware certificates from abuse.ch, criminal networks from Spamhaus, and indicators published by ESET, Volexity, Zscaler and Cisco Talos. [Where it comes from and what's left out](lists/intel-sources.md).
@@ -295,7 +309,7 @@ npm test           # all tests
 npm run demo       # regenerate the synthetic capture
 ```
 
-Source lives in `src/`: `parser.js` (pure JS, also runs under Node), `quic.js`, `ja4.js` and `cert.js` (QUIC's first packets, fingerprints, certificates), `zeek.js` and `session.js` (the other file formats), `open.js` (works out which is which), `triage.js` (tags and score), `intel.js` (threat lists), `exclude.js` (hiding listed sites) and `viewlink.js` (shared views), which also run under Node, `app.js` (the viewer) and `index.html` (layout and styles).
+Source lives in `src/`: `parser.js` (pure JS, also runs under Node), `quic.js`, `ja4.js` and `cert.js` (QUIC's first packets, fingerprints, certificates), `zeek.js` and `session.js` (the other file formats), `open.js` (works out which is which), `triage.js` (tags and score), `intel.js` (threat lists), `exclude.js` (hiding listed sites), `viewlink.js` (shared views) and `lookup.js` (look-up links), which also run under Node, `app.js` (the viewer) and `index.html` (layout and styles).
 
 ## Limits
 
