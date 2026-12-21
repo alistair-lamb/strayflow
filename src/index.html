@@ -39,6 +39,7 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px
 .q input{flex:1;border:0;background:none;height:100%;padding:0 10px;font:13.5px var(--mono);outline:none}
 .q button{border:0;background:none;width:32px;height:32px;border-radius:6px;color:var(--muted)}
 .q button:hover{background:var(--line);color:var(--ink)}
+.q button:disabled{opacity:.3;cursor:default;background:none}
 .ac{position:absolute;top:42px;left:0;right:0;z-index:30;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.28);padding:4px;display:none;max-height:320px;overflow:auto}
 .ac.on{display:block}
 .ac div{display:flex;justify-content:space-between;gap:12px;padding:6px 8px;border-radius:5px;cursor:pointer;font:12.5px var(--mono)}
@@ -85,7 +86,8 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px
   </a>
   <div class="q" id="qbox">
     <input id="q" type="text" spellcheck="false" autocomplete="off" aria-label="Traffic filter" placeholder="Filter: src:192.168.1.42  dport:443  host:*github*  !proto:udp  bytes>1M">
-    <button id="qclear" title="Clear filter" aria-label="Clear filter">✕</button>
+    <button id="qback" title="Back: undo the last filter change (Alt+←)" aria-label="Undo the last filter change" disabled>↶</button>
+    <button id="qclear" title="Clear the whole filter" aria-label="Clear the whole filter">✕</button>
     <button id="qhelp" title="Filter syntax" aria-label="Filter syntax">?</button>
     <div class="ac" id="ac" role="listbox"></div>
   </div>
@@ -172,6 +174,7 @@ main{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min
 #sk.focus .nd.hot .lbl{opacity:1!important}
 #sk .nd .lbl.hide{opacity:0}
 #sk.focus .nd.hot .lbl.hide{opacity:1}
+#sk g.nd.picked rect{stroke:var(--accent);stroke-width:2.5px;paint-order:stroke}
 #pager{display:flex;align-items:center;justify-content:center;gap:10px;height:38px;font-size:12.5px;color:var(--muted)}
 #pager[hidden]{display:none}
 #pager b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
@@ -370,6 +373,7 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
 <!--HOSTGRAPH-->
 <!--HUNT-->
 <!--LOOKUP-->
+<!--FILTEREDIT-->
 </script>
 <script id="list-dyndns" type="text/plain">
 <!--DYNDNS-->

@@ -1,0 +1,88 @@
+const assert = require('assert');
+const F = require('../src/filteredit.js');
+
+// set: a click sets its own field and leaves the rest of the filter alone
+assert.strictEqual(F.set('', 'src', '192.168.1.195'), 'src:192.168.1.195');
+assert.strictEqual(F.set('dport:443', 'src', '192.168.1.195'), 'dport:443 src:192.168.1.195');
+assert.strictEqual(F.click('dport:443', 'src', '192.168.1.195'), 'dport:443 src:192.168.1.195');
+// what was typed stays exactly as typed
+assert.strictEqual(F.set('host:"my laptop" score>=40', 'dst', '8.8.8.8'), 'host:"my laptop" score>=40 dst:8.8.8.8');
+assert.strictEqual(F.set('  dport:443   tag:periodic ', 'svc', '53/udp'), 'dport:443 tag:periodic svc:53/udp');
+
+// replace: a second node of the same kind takes the field over, where it was
+assert.strictEqual(F.click('src:192.168.1.195 dport:443', 'src', '192.168.1.42'), 'src:192.168.1.42 dport:443');
+assert.strictEqual(F.click('source:10.0.0.1 dport:443', 'src', '10.0.0.2'), 'src:10.0.0.2 dport:443', 'an alias is the same field');
+assert.strictEqual(F.click('src:10.0.0.1 src:10.0.0.3 x', 'src', '10.0.0.2'), 'src:10.0.0.2 x', 'repeated terms collapse into one');
+assert.strictEqual(F.click('src:10.0.0.0/8', 'src', '10.0.0.2'), 'src:10.0.0.2', 'a range typed by hand is replaced too');
+// other fields and hidden values of the same field are left alone
+assert.strictEqual(F.click('!src:10.0.0.9 dst:1.1.1.1', 'src', '10.0.0.2'), '!src:10.0.0.9 dst:1.1.1.1 src:10.0.0.2');
+
+// shift-click: either value, as one comma list
+assert.strictEqual(F.click('src:a', 'src', 'b', true), 'src:a,b');
+assert.strictEqual(F.click('dport:443 src:a,b', 'src', 'c', true), 'dport:443 src:a,b,c');
+assert.strictEqual(F.click('', 'dst', '1.1.1.1', true), 'dst:1.1.1.1');
+// shift-click on one that's already there takes just that one off
+assert.strictEqual(F.click('src:a,b,c', 'src', 'b', true), 'src:a,c');
+assert.strictEqual(F.click('svc:443/tcp', 'svc', '443/tcp', true), '');
+
+// toggle off: clicking the same node again removes what the click added
+assert.strictEqual(F.click('dport:443 src:192.168.1.195', 'src', '192.168.1.195'), 'dport:443');
+assert.strictEqual(F.click('src:a,b', 'src', 'a'), 'src:a', 'with more than one value, a plain click narrows to it');
+assert.strictEqual(F.click(F.click('dport:443', 'dst', '8.8.8.8'), 'dst', '8.8.8.8'), 'dport:443', 'a click and a second click leave it as it was');
+assert.strictEqual(F.click('DST:Example.COM', 'dst', 'example.com'), '', 'case doesn\'t matter for names');
+
+// Esc: removes the part the last click added, and only that
+assert.strictEqual(F.remove('dport:443 src:192.168.1.195 !dst:1.1.1.1', 'src', '192.168.1.195'), 'dport:443 !dst:1.1.1.1');
+assert.strictEqual(F.remove('src:a,b', 'src', 'b'), 'src:a');
+assert.strictEqual(F.remove('dport:443', 'src', 'x'), 'dport:443', 'nothing to remove: no change');
+
+// negation: "Hide this" writes !field:value, which can be seen and undone
+assert.strictEqual(F.hide('dport:443', 'dst', '1.1.1.1'), 'dport:443 !dst:1.1.1.1');
+assert.strictEqual(F.hide('!dst:1.1.1.1', 'dst', '8.8.8.8'), '!dst:1.1.1.1,8.8.8.8');
+assert.strictEqual(F.hide('!dst:1.1.1.1', 'dst', '1.1.1.1'), '!dst:1.1.1.1', 'hiding twice changes nothing');
+assert.strictEqual(F.hide('src:a dport:443', 'src', 'a'), 'dport:443 !src:a', 'hiding what is shown swaps it');
+assert.strictEqual(F.set('!src:a,b', 'src', 'a'), '!src:b src:a', 'and showing what is hidden swaps it back');
+// "Clear filter" on a node: only that node's part, shown or hidden
+assert.strictEqual(F.clear('src:a dport:443 !dst:z', 'src', 'a'), 'dport:443 !dst:z');
+assert.strictEqual(F.clear('src:a dport:443 !dst:y,z', 'dst', 'z'), 'src:a dport:443 !dst:y');
+assert.deepStrictEqual(F.has('src:a !dst:z', 'dst', 'z'), { shown: false, hidden: true });
+assert.deepStrictEqual(F.has('src:a !dst:z', 'src', 'a'), { shown: true, hidden: false });
+
+// history: Back undoes each change in turn, whether it was clicked or typed
+const H = F.history(3);
+assert.strictEqual(H.back(), null);
+let q = '';
+for (const next of ['dport:443', F.click('dport:443', 'src', 'a'), 'dport:443 src:a host:x']) { H.push(q); q = next; }
+assert.strictEqual(H.size, 3);
+assert.strictEqual(q = H.back(), 'dport:443 src:a');
+assert.strictEqual(q = H.back(), 'dport:443');
+assert.strictEqual(q = H.back(), '');
+assert.strictEqual(H.back(), null, 'nothing more to undo');
+H.push('a'); H.push('a'); assert.strictEqual(H.size, 1, 'the same filter twice is one step');
+for (const x of ['b', 'c', 'd', 'e']) H.push(x);
+assert.strictEqual(H.size, 3, 'kept to its limit');
+assert.strictEqual(H.back(), 'e');
+
+// matching shared with the viewer: comma lists, ranges, globs, names
+const names = { '10.0.0.5': ['files.corp.example'] };
+assert(F.anyOf('10.0.0.1,10.0.0.0/30', (v) => F.ipMatcher(v, names))('10.0.0.3'));
+assert(!F.anyOf('10.0.0.1,10.0.0.0/30', (v) => F.ipMatcher(v, names))('10.0.0.4'));
+assert(F.ipMatcher('files*', names)('10.0.0.5') === false && F.ipMatcher('*files*', names)('10.0.0.5') === false, 'a glob is on the address');
+assert(F.ipMatcher('files', names)('10.0.0.5'), 'a name where an address was expected');
+assert(F.ipMatcher('fe80:', names)('fe80::1'));
+
+// something with only an address, like an ARP warning, follows the address parts of the filter
+const arp = (qq, ip) => F.addressOnly(qq, ip, names);
+assert.deepStrictEqual(arp('', '192.168.1.1'), { keep: true, why: 'empty' });
+assert.strictEqual(arp('src:192.168.1.195', '192.168.1.1').keep, false, 'focused on another host: not shown');
+assert.strictEqual(arp('src:192.168.1.195,192.168.1.1', '192.168.1.1').keep, true);
+assert.strictEqual(arp('ip:192.168.1.0/24', '192.168.1.1').keep, true);
+assert.strictEqual(arp('!dst:192.168.1.1', '192.168.1.1').keep, false);
+assert.strictEqual(arp('!dst:8.8.8.8', '192.168.1.1').keep, true);
+assert.strictEqual(arp('192.168.1.1', '192.168.1.1').keep, true, 'a plain word');
+assert.deepStrictEqual(arp('dport:443', '192.168.1.1'), { keep: false, why: 'other' }, 'ARP has no port to match');
+assert.strictEqual(arp('src:192.168.1.1 score>=40', '192.168.1.1').why, 'other');
+assert.strictEqual(arp('src:192.168.1.1 !proto:udp', '192.168.1.1').keep, true, 'a hidden protocol it can\'t have');
+assert.strictEqual(arp('files', '10.0.0.5').keep, true, 'its name counts');
+
+console.log('filteredit.test.js passed');
