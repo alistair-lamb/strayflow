@@ -679,7 +679,7 @@
     return { g, gutL, gutR, Hs };
   }
 
-  function resetPages() { S.page = 0; S.expanded = new Set(); }
+  function resetPages() { S.page = 0; S.expanded = new Set(); S.anchor = null; }   // the anchor is for resizes; anything else starts at page 1
 
   function render(opt) {
     if (!D) return;
