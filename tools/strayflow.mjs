@@ -27,6 +27,7 @@ prints the conversations most worth a look. Nothing leaves this machine.
   -i, --intel <file> also look for the indicators in this file (a ThreatFox export,
                      or a newer intel.json from strayflow's GitHub)
   -h, --help
+  -v, --version
 
   strayflow big.pcap -o big.strayflow.gz
   ssh router tcpdump -i eth0 -w - | strayflow -
@@ -57,6 +58,8 @@ agent, a certificate, a scan, DNS tunnelling...). The same queries the viewer's 
 The queries follow each product's documented syntax and are checked for it, but haven't been run against a live
 Splunk, Sentinel or LogScale. Field names vary between environments.
 `;
+const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+if (process.argv[2] === '--version' || process.argv[2] === '-v') { process.stdout.write('strayflow ' + VERSION + '\n'); process.exit(0); }
 const HUNTING = process.argv[2] === 'hunt';
 const CARVE_HELP = `Usage: strayflow carve <capture> -o <carved.pcap> [options]
 

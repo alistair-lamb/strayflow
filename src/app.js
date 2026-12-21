@@ -5,6 +5,7 @@
   const $ = (s) => document.querySelector(s);
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmtInt = d3.format(',');
+  const VERSION = ((document.querySelector('meta[name=version]') || {}).content || '').replace(/^<!--.*-->$/, '');
   const IN_FRAME = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
 
   function fmtBytes(v) {
@@ -1202,7 +1203,7 @@
     h += '<h3>Top conversations by ' + esc({ bytes: 'bytes', sent: 'bytes sent', recv: 'bytes received', packets: 'packets', sessions: 'sessions' }[S.metric]) + '</h3>';
     h += v.convs.slice(0, 15).map((c) => convRow(c)).join('');
     h += '<p class="note" style="margin-top:16px">Hover a band to trace it, click for details. Drag across the timeline to replay a slice of time. <a href="#" data-act="help">Filter syntax</a></p>';
-    h += '<p class="note credit">strayflow by <a href="https://github.com/alistair-lamb/strayflow" target="_blank" rel="noopener">alistair-lamb</a> · MIT License · runs entirely in this browser</p>';
+    h += '<p class="note credit">strayflow ' + esc(VERSION) + ' by <a href="https://github.com/alistair-lamb/strayflow" target="_blank" rel="noopener">alistair-lamb</a> · MIT License · runs entirely in this browser</p>';
     return h;
   }
 
@@ -1936,7 +1937,7 @@
   function viewJSON() {
     const g = VIEW.graph;
     return {
-      tool: 'strayflow', version: 1, capture: { name: D.name, format: D.meta.format, packets: D.meta.packets, start: new Date(D.t0 * 1000).toISOString(), end: new Date(D.t1 * 1000).toISOString() },
+      tool: 'strayflow', tool_version: VERSION, version: 1, capture: { name: D.name, format: D.meta.format, packets: D.meta.packets, start: new Date(D.t0 * 1000).toISOString(), end: new Date(D.t1 * 1000).toISOString() },
       view: { query: S.query, metric: S.metric, scale: S.scale, window: S.win ? S.win.map((x) => new Date(x * 1000).toISOString()) : null, page: VIEW.pages ? { number: S.page + 1, of: VIEW.pages.length } : null },
       sankey: {
         nodes: g.nodes.map((n) => ({ id: n.id, column: { s: 'source', v: 'service', d: 'destination' }[n.col], label: n.other ? 'Other' : n.key, value: n.raw })),

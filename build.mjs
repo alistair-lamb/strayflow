@@ -16,6 +16,7 @@ const vendor = (p) => {
 };
 
 let html = r('./src/index.html');
+const version = JSON.parse(r('./package.json')).version;
 const withDemo = !process.argv.includes('--no-demo');
 const demo = withDemo ? gzipSync(readFileSync(new URL('./demo/demo.pcap', import.meta.url)), { level: 9 }).toString('base64') : '';
 
@@ -45,8 +46,9 @@ html = html
   .replace('<!--NETWORKS-->', () => r('./lists/owner-networks.txt').trim())
   .replace('<!--DYNDNS-->', () => r('./lists/dynamic-dns.txt').trim())
   .replace('<!--APP-->', () => safe(r('./src/app.js')))
-  .replace('<!--DEMO-->', () => demo);
+  .replace('<!--DEMO-->', () => demo)
+  .replace('<!--VERSION-->', () => version);
 
 mkdirSync(new URL('./dist/', import.meta.url), { recursive: true });
 writeFileSync(new URL('./dist/strayflow.html', import.meta.url), html);
-console.log('dist/strayflow.html', (html.length / 1024).toFixed(0) + ' KB', withDemo ? '(with demo)' : '(no demo)');
+console.log('dist/strayflow.html', version, (html.length / 1024).toFixed(0) + ' KB', withDemo ? '(with demo)' : '(no demo)');

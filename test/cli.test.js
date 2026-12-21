@@ -10,6 +10,8 @@ const run = (args, input) => spawnSync(process.execPath, [path.join(__dirname, '
 const demo = path.join(__dirname, '../demo/demo.pcap');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'strayflow-'));
 try {
+  const v = run(['--version']);
+  assert.strictEqual(v.stdout, 'strayflow ' + require('../package.json').version + '\n');
   const out = path.join(dir, 'demo.strayflow.gz');
   const a = run([demo, '-o', out, '-n', '1']);
   assert.strictEqual(a.status, 0, a.stderr);
