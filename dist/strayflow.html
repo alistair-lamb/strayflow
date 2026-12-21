@@ -119,12 +119,9 @@ main{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min
 #hgv[hidden]{display:none}
 #hgbar{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted);min-width:0}
 #hgbar .btn{height:30px}
-#hgbar .btn.icon{width:30px;padding:0}
 .hgt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hgt b{color:var(--ink);font-family:var(--mono);font-size:13px;margin-right:6px}
 #hgnote:not(:empty)::before{content:" · "}
-#hgtime{width:min(240px,22vw);accent-color:var(--accent)}
-#hgclock{font-variant-numeric:tabular-nums;white-space:nowrap}
 #hg{display:block;width:100%;height:100%;min-height:0;cursor:grab}
 #hg .hge{stroke-linecap:round;cursor:pointer}
 #hg .hge.none{stroke:var(--c0);stroke-opacity:.6}
@@ -182,9 +179,6 @@ main{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min
     <div id="hgbar">
       <button class="btn" id="hgback" title="Back to the Sankey, as you left it (Esc)">← Sankey</button>
       <div class="hgt"><b id="hgtitle"></b> <span id="hgcount"></span><span id="hgnote"></span></div>
-      <button class="btn icon" id="hgplay" title="Replay: connections appear as they start" aria-label="Play">▶</button>
-      <input type="range" id="hgtime" min="0" max="1000" value="1000" aria-label="Show connections started up to this time">
-      <span id="hgclock"></span>
       <button class="btn" id="hgreset" title="Back to the first ring of connections">Reset</button>
     </div>
     <svg id="hg" role="img" aria-label="Graph of one host and everything it talked to"></svg>
@@ -5719,7 +5713,7 @@ zzux.com
     updateWinLabel();
     cancelAnimationFrame(brushRaf);
     const anim = S.playing ? 160 : e.type === 'end' ? 380 : 140;
-    brushRaf = requestAnimationFrame(() => render({ anim }));
+    brushRaf = requestAnimationFrame(() => (HG.on ? drawHostGraph() : render({ anim })));
   }
   function updateWinLabel() {
     const w = S.win;
@@ -5748,6 +5742,23 @@ zzux.com
     $('#play').setAttribute('aria-label', 'Pause');
     playLast = 0;
     const sweep = 16000;  // ms for one pass
+    if (HG.on) {   // the host graph: the window grows from its start, revealing connections in the order they began
+      let z = a + (S.win && S.win[1] < D.t1 - 1e-6 ? w : span * 0.005);
+      const grow = (now) => {
+        if (!S.playing) return;
+        if (!playLast) playLast = now;
+        if (now - playLast >= 120) {
+          z += (D.t1 - a) * ((now - playLast) / sweep);
+          playLast = now;
+          if (z >= D.t1) { stopPlay(); tl.brushG.call(tl.brush.move, a > D.t0 ? [tl.x(new Date(a * 1000)), tl.x(new Date(D.t1 * 1000))] : null); return; }   // all of it: the whole capture
+          moveBrush(a, z - a);
+        }
+        playRaf = requestAnimationFrame(grow);
+      };
+      moveBrush(a, z - a);
+      playRaf = requestAnimationFrame(grow);
+      return;
+    }
     const step = (now) => {
       if (!S.playing) return;
       if (!playLast) playLast = now;
@@ -5769,10 +5780,10 @@ zzux.com
 
   // ------------------------------------------------------------ host graph
   // One host in the middle and everything it talked to around it, worst first. Clicking a neighbour adds its own
-  // neighbours without moving what's already placed. Filters and hide lists apply; the time window becomes the
-  // range of the graph's own slider.
+  // neighbours without moving what's already placed. Filters and hide lists apply, and the timeline at the bottom
+  // drives it, as it does the Sankey.
   const HGX = StrayflowHostGraph;
-  const HG = { on: false, center: null, nodes: new Map(), edges: new Map(), view: null, t0: 0, t1: 0, t: 0, playing: false, raf: 0 };
+  const HG = { on: false, center: null, nodes: new Map(), edges: new Map(), view: null };
   const hgSvg = d3.select('#hg');
   const hgRoot = hgSvg.append('g'), hgEdges = hgRoot.append('g'), hgLabels = hgRoot.append('g'), hgNodes = hgRoot.append('g');
   const hgZoom = d3.zoom().scaleExtent([0.2, 4]).on('zoom', (e) => hgRoot.attr('transform', e.transform));
@@ -5781,13 +5792,8 @@ zzux.com
 
   function openHostGraph(ip) {
     if (!D) return;
-    stopPlay(); hgStop();
-    if (!HG.on) {
-      HG.view = computeView({ allTime: true });
-      HG.t0 = S.win ? S.win[0] : D.t0; HG.t1 = S.win ? S.win[1] : D.t1;
-      HG.t = HG.t1;
-      $('#hgtime').value = 1000;
-    }
+    stopPlay();
+    if (!HG.on) HG.view = computeView({ allTime: true });
     HG.on = true;
     $('#chart').hidden = true; $('#hgv').hidden = false;
     HG.center = ip; HG.nodes = new Map(); HG.edges = new Map(); HG.rings = 0;
@@ -5799,12 +5805,13 @@ zzux.com
     $('#hgnote').textContent = [S.query ? 'filtered: ' + S.query : '', S.hideList ? 'popular sites hidden' : '', S.hideGroup ? 'broadcast hidden' : ''].filter(Boolean).join(' · ');
     hgEdges.selectAll('*').remove(); hgLabels.selectAll('*').remove(); hgNodes.selectAll('*').remove();
     expandHost(ip, true);
+    drawTimeline(hgTimelineView());
     S.sel = { type: 'hnode', key: ip };
     refreshDetail();
     detail.classList.add('open');
   }
   function closeHostGraph(quiet) {
-    hgStop();
+    stopPlay();
     HG.on = false;
     $('#hgv').hidden = true; $('#chart').hidden = false;
     if (S.sel && (S.sel.type === 'hnode' || S.sel.type === 'hedge')) S.sel = null;
@@ -5875,7 +5882,15 @@ zzux.com
     for (const e of HG.edges.values()) if (!e.more && (e.source === n.id || e.target === n.id)) sc = Math.max(sc, e.score);
     return HGX.band(sc);
   }
-  function hgShown(e) { return e.more || e.convs.some((c) => c.first <= HG.t && c.last >= HG.t0); }
+  // the timeline's window, or the whole capture: a connection shows once it has started, until it has ended before the
+  // window opens. Play grows the window from its start, so connections appear in the order they began.
+  function hgShown(e) { const w = S.win || [D.t0, D.t1]; return e.more || e.convs.some((c) => c.first <= w[1] && c.last >= w[0]); }
+  // the timeline's histogram shows this host's own traffic while the graph is open
+  function hgTimelineView() {
+    const mask = new Uint8Array(D.flows.length), m = HG.view.mask;
+    D.flows.forEach((f, i) => { if (m[i] && (f.c === HG.center || f.s === HG.center)) mask[i] = 1; });
+    return { mask };
+  }
   function drawHostGraph(anim) {
     if (!HG.on) return;
     const t = hgSvg.transition('draw').duration(anim ? 420 : 0);
@@ -5928,7 +5943,6 @@ zzux.com
       .text((d) => d.more ? fmtInt(d.count) + ' more' : hgName(d.id));
     ns.transition(t).attr('transform', (d) => 'translate(' + d.x + ',' + d.y + ')');
     ns.call(hgDrag);
-    $('#hgclock').textContent = (HG.t >= HG.t1 ? 'all, to ' : 'started by ') + fmtClock(new Date(HG.t * 1000));
     const n = nodes.filter((x) => !x.more && x.id !== HG.center && live.has(x.id)).length;
     $('#hgcount').textContent = fmtInt(n) + (n === 1 ? ' host' : ' hosts');
   }
@@ -5978,32 +5992,8 @@ zzux.com
   }
   const hgScore = (c) => D.triage.get(c.key).score;
 
-  // the graph's own time slider: connections appear as they start
-  const hgTime = $('#hgtime');
-  hgTime.addEventListener('input', () => { hgStop(); HG.t = HG.t0 + (HG.t1 - HG.t0) * hgTime.value / 1000; drawHostGraph(); });
-  function hgPlay() {
-    if (!HG.on) return;
-    HG.playing = true; $('#hgplay').textContent = '❚❚';
-    if (+hgTime.value >= 1000) hgTime.value = 0;
-    let last = 0;
-    const step = (now) => {
-      if (!HG.playing) return;
-      if (!last) last = now;
-      if (now - last > 60) {
-        hgTime.value = Math.min(1000, +hgTime.value + (now - last) / 12);   // about 12 seconds for the whole range
-        last = now;
-        HG.t = HG.t0 + (HG.t1 - HG.t0) * hgTime.value / 1000;
-        drawHostGraph();
-        if (+hgTime.value >= 1000) { hgStop(); return; }
-      }
-      HG.raf = requestAnimationFrame(step);
-    };
-    HG.raf = requestAnimationFrame(step);
-  }
-  function hgStop() { HG.playing = false; cancelAnimationFrame(HG.raf); $('#hgplay').textContent = '▶'; }
-  $('#hgplay').addEventListener('click', () => (HG.playing ? hgStop() : hgPlay()));
   hgSvg.on('click', () => { if (S.sel && S.sel.key !== HG.center) { S.sel = { type: 'hnode', key: HG.center }; refreshDetail(); drawHostGraph(); } });
-  new ResizeObserver(() => { if (HG.on) { const b = $('#hg').getBoundingClientRect(); hgSvg.attr('width', b.width).attr('height', b.height); } }).observe($('#hgv'));
+  new ResizeObserver(() => { if (HG.on) { const b = $('#hg').getBoundingClientRect(); hgSvg.attr('width', b.width).attr('height', b.height); drawTimeline(hgTimelineView()); } }).observe($('#hgv'));
 
   // ------------------------------------------------------------ export
   function convJSON(c) {
@@ -6131,13 +6121,13 @@ zzux.com
     if (e.key === '/') { e.preventDefault(); qEl.focus(); }
     if (e.key === 'Escape' && HG.on) { if (S.sel && S.sel.key !== HG.center) { S.sel = { type: 'hnode', key: HG.center }; refreshDetail(); drawHostGraph(); } else closeHostGraph(); return; }
     if (e.key === 'Escape') { S.sel = null; applyFocus(); refreshDetail(); detail.classList.remove('open'); }
-    if (e.key === ' ' && e.target === document.body) { e.preventDefault(); if (HG.on) { HG.playing ? hgStop() : hgPlay(); } else S.playing ? stopPlay() : startPlay(); }
+    if (e.key === ' ' && e.target === document.body) { e.preventDefault(); S.playing ? stopPlay() : startPlay(); }
   });
   chartEl.addEventListener('click', () => { if (S.sel) { S.sel = null; applyFocus(); refreshDetail(); } });
   detail.addEventListener('click', (e) => { if (window.innerWidth <= 860 && e.target === detail) detail.classList.toggle('open'); });
 
   let roT = 0;
-  const ro = new ResizeObserver(() => { clearTimeout(roT); roT = setTimeout(() => render({ anim: 0, timeline: true, keepDetail: true }), 60); });
+  const ro = new ResizeObserver(() => { clearTimeout(roT); roT = setTimeout(() => { if (!HG.on) render({ anim: 0, timeline: true, keepDetail: true }); }, 60); });
   ro.observe(chartEl);
 
   // ------------------------------------------------------------ theme (light by default, remembered)
