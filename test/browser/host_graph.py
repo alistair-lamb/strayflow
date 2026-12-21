@@ -6,15 +6,13 @@ in the graph leave the filter alone. Not part of npm test: it needs Python, Play
 Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow"""
 import sys, os, time, json
 from playwright.sync_api import sync_playwright
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import check, finish, settle, launch, ready, q, panel, blur, typed, node, node_xy, tl_drag, brush_px  # noqa: E402
 
 url = sys.argv[1]
 crowded = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != '-' else None
 shots = sys.argv[3] if len(sys.argv) > 3 else None
 if shots: os.makedirs(shots, exist_ok=True)
-failures = []
-def check(ok, what):
-    print(('ok   ' if ok else 'FAIL ') + what)
-    if not ok: failures.append(what)
 
 # visible labels in the graph, as the screen shows them, and any pair that overlaps; how much of the canvas it covers
 MEASURE = """() => {
@@ -48,10 +46,6 @@ def open_graph(page, ip):
     page.fill('#q', ''); page.press('#q', 'Enter'); page.evaluate("() => document.activeElement.blur()"); time.sleep(1.0)
 def gnode(page, ip, ev):
     page.evaluate("([k, ev]) => { const n = Array.from(document.querySelectorAll('#hg g.hgn')).find(n => n.__data__.id === k); n.querySelector('circle').dispatchEvent(new MouseEvent(ev, {bubbles: true})); }", [ip, ev]); time.sleep(0.6)
-def tl_drag(page, a, b):
-    tl = page.locator("#tl").bounding_box(); y = tl["y"] + tl["height"] / 2
-    page.mouse.move(tl["x"] + 52 + (tl["width"] - 68) * a, y); page.mouse.down()
-    page.mouse.move(tl["x"] + 52 + (tl["width"] - 68) * b, y, steps=8); page.mouse.up(); time.sleep(0.6)
 def measured(page, what):
     m = page.evaluate(MEASURE)
     check(not m['overlaps'], what + ': no overlapping labels (' + str(m['labels']) + ' shown) ' + json.dumps(m['overlaps'][:3]))
@@ -60,7 +54,7 @@ def measured(page, what):
     if shots: page.screenshot(path=os.path.join(shots, what.replace(' ', '-').replace(',', '') + '.png'))
 
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+    b = launch(p)
     page = b.new_context(viewport={"width": 1440, "height": 900}).new_page()
     errs = []
     page.on("pageerror", lambda e: errs.append(str(e)))
@@ -143,5 +137,4 @@ with sync_playwright() as p:
 
     check(not errs, 'no page errors ' + '; '.join(errs))
     b.close()
-print('\n' + (str(len(failures)) + ' FAILED' if failures else 'all passed'))
-sys.exit(1 if failures else 0)
+finish()

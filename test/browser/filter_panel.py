@@ -5,25 +5,17 @@ Not part of npm test: it needs Python, Playwright and Chrome.
   python3 test/browser/filter_panel.py http://localhost:8765/strayflow.html [crowded.pcap]
 The pager check runs when a crowded capture is given (tools/make_crowded_test.py makes one).
 Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow"""
-import sys, time
+import os, sys, time
 from playwright.sync_api import sync_playwright
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import check, finish, settle, launch, ready, q, panel, blur, typed, node, node_xy, tl_drag, brush_px  # noqa: E402
 
 url = sys.argv[1]
 crowded = sys.argv[2] if len(sys.argv) > 2 else None
-failures = []
-def check(ok, what):
-    print(('ok   ' if ok else 'FAIL ') + what)
-    if not ok: failures.append(what)
 
-def node(page, key, shift=False, col=None):
-    return page.evaluate("([k, shift, col]) => { const n = Array.from(document.querySelectorAll('#sk g.nd')).find(n => n.__data__.key === k && (!col || n.__data__.col === col)); if (!n) return false;"
-                         " n.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: shift })); return true; }", [key, shift, col])
-q = lambda page: page.input_value('#q')
-panel = lambda page: page.evaluate("() => (document.querySelector('#detail h2') || {}).innerText || ''")
-def settle(page): time.sleep(0.7)
 
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+    b = launch(p)
     page = b.new_context(viewport={"width": 1440, "height": 900}).new_page()
     errs = []
     page.on("pageerror", lambda e: errs.append(str(e)))
@@ -82,17 +74,19 @@ with sync_playwright() as p:
     node(page, dst, col='d'); settle(page)
     check(q(page) == 'dport:443 svc:443/tcp dst:' + dst, 'a destination node sets dst: ' + q(page))
 
-    # Esc takes the last click back out; Back and Alt+← step back through every change
+    # Esc takes the last click back out; ↶ and the browser's Back step back through every change, Forward redoes
     page.keyboard.press('Escape'); settle(page)
     check(q(page) == 'dport:443 svc:443/tcp', 'Esc removes what the last click added: ' + q(page))
     page.click('#qback'); settle(page)
-    check(q(page) == 'dport:443 svc:443/tcp dst:' + dst, 'Back undoes the Esc: ' + q(page))
-    page.evaluate("() => document.activeElement.blur()")
-    page.keyboard.press('Alt+ArrowLeft'); settle(page)
-    check(q(page) == 'dport:443 svc:443/tcp', 'Alt+← steps back again: ' + q(page))
+    check(q(page) == 'dport:443 svc:443/tcp dst:' + dst, '↶ undoes the Esc: ' + q(page))
+    page.go_back(); settle(page)
+    check(q(page) == 'dport:443 svc:443/tcp', 'the browser\'s Back steps back again: ' + q(page))
     check(page.url.split('#')[0] == url.split('#')[0], 'and the browser stayed on the page')
-    page.keyboard.press('Alt+ArrowLeft'); settle(page)
-    check(q(page) == 'dport:443', 'and again: ' + q(page))
+    page.click('#qback'); settle(page)
+    check(q(page) == 'dport:443', '↶ once more: ' + q(page))
+    page.go_forward(); settle(page)
+    check(q(page) == 'dport:443 svc:443/tcp', 'Forward redoes it: ' + q(page))
+    page.click('#qback'); settle(page)
 
     # Hide this and Clear filter
     node(page, dst, col='d'); settle(page)
@@ -124,5 +118,4 @@ with sync_playwright() as p:
 
     check(not errs, 'no page errors ' + '; '.join(errs))
     b.close()
-print('\n' + (str(len(failures)) + ' FAILED' if failures else 'all passed'))
-sys.exit(1 if failures else 0)
+finish()

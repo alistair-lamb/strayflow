@@ -4,19 +4,13 @@ side panel keeping up with every change. Not part of npm test: it needs Python, 
   python3 test/browser/view_state.py http://localhost:8765/strayflow.html crowded.pcap
 The crowded capture comes from tools/make_crowded_test.py; the link checks need it as a second capture.
 Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow"""
-import sys, re, time
+import os, sys, re, time
 from playwright.sync_api import sync_playwright
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import check, finish, settle, launch, ready, q, panel, blur, typed, node, node_xy, brush_px, tl_drag as _drag  # noqa: E402
 
 url = sys.argv[1].split('#')[0]
 crowded = sys.argv[2] if len(sys.argv) > 2 else None
-failures = []
-def check(ok, what):
-    print(('ok   ' if ok else 'FAIL ') + what)
-    if not ok: failures.append(what)
-def settle(page, s=0.7): time.sleep(s)
-q = lambda page: page.input_value('#q')
-def typed(page, text):
-    page.fill('#q', text); page.press('#q', 'Enter'); page.evaluate("() => document.activeElement.blur()"); settle(page)
 
 # what the panel shows, against what the view is
 PANEL = """() => {
@@ -39,19 +33,12 @@ def panel_ok(page, what):
         check(ok, what + ': ' + p['h2'] + "'s panel, in the view, " + str(len(p['rows'])) + ' conversations')
     return p
 
-def node_xy(page, key, col='s'):
-    return page.evaluate("([k, c]) => { const n = Array.from(document.querySelectorAll('#sk g.nd')).find(n => n.__data__.key === k && n.__data__.col === c); if (!n) return null; const b = n.querySelector('rect').getBoundingClientRect(); return [b.x + b.width / 2, b.y + Math.min(b.height / 2, 6)]; }", [key, col])
 def click_node(page, key, col='s'):
     page.mouse.click(*node_xy(page, key, col)); settle(page)
-def brush_px(page):
-    return page.evaluate("() => { const s = document.querySelector('#tl .selection'); return s && getComputedStyle(s).display !== 'none' ? [+s.getAttribute('x'), +s.getAttribute('width')] : null; }")
-def tl_drag(page, a, b):
-    tl = page.locator('#tl').bounding_box(); y = tl['y'] + tl['height'] / 2
-    page.mouse.move(tl['x'] + 52 + (tl['width'] - 68) * a, y); page.mouse.down()
-    page.mouse.move(tl['x'] + 52 + (tl['width'] - 68) * b, y, steps=8); page.mouse.up(); settle(page, 0.9)
+def tl_drag(page, a, b): _drag(page, a, b, s=0.9)
 
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+    b = launch(p)
     ctx = b.new_context(viewport={"width": 1440, "height": 900})
     ctx.grant_permissions(['clipboard-read', 'clipboard-write'], origin=re.match(r'https?://[^/]+', url).group(0))
     page = ctx.new_page()
@@ -216,5 +203,4 @@ with sync_playwright() as p:
 
     check(not errs, 'no page errors ' + '; '.join(errs))
     b.close()
-print('\n' + (str(len(failures)) + ' FAILED' if failures else 'all passed'))
-sys.exit(1 if failures else 0)
+finish()

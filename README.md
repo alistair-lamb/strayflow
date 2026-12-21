@@ -369,8 +369,11 @@ The shipped `dist/strayflow.html` is self-contained (d3 7.9, d3-sankey 0.12.3, p
 npm install        # only needed if vendor/ is missing
 npm run build      # -> dist/strayflow.html   (npm run build:nodemo for a version without the demo)
 npm test           # all tests
+npm run test:browser   # the browser checks: needs Python, Playwright and Chrome
 npm run demo       # regenerate the synthetic capture
 ```
+
+`dist/strayflow.html` is generated, so `.gitattributes` keeps it out of diffs and, with `git config merge.ours.driver true`, out of merge conflicts: rebuild after a merge.
 
 Source lives in `src/`: `parser.js` (pure JS, also runs under Node), `quic.js`, `ja4.js` and `cert.js` (QUIC's first packets, fingerprints, certificates), `zeek.js` and `session.js` (the other file formats), `open.js` (works out which is which), `triage.js` (tags and score), `intel.js` (threat lists), `exclude.js` (hiding listed sites), `viewlink.js` (shared views), `pager.js` (splitting a crowded diagram into pages), `carve.js` (picking and writing packets for `strayflow carve`), `hostgraph.js` (the host graph's data and layout), `hunt.js` (SIEM hunt queries) and `lookup.js` (look-up links), `query.js` (the filter language) and `filteredit.js` (editing the filter), which also run under Node, `app/` (the viewer, in numbered parts that the build joins into one block) and `index.html` (layout and styles).
 

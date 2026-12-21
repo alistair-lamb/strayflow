@@ -5,24 +5,18 @@ leaves left-clicks, panning and the pager alone. Not part of npm test: it needs 
 The host graph and pager checks run when the page has those features and a crowded capture is given
 (tools/make_crowded_test.py makes one).
 Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow"""
-import sys, time
+import os, sys, time
 from playwright.sync_api import sync_playwright
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import check, finish, settle, launch, ready, q, panel, blur, typed, node, node_xy, tl_drag, brush_px  # noqa: E402
 
 url = sys.argv[1]
 crowded = sys.argv[2] if len(sys.argv) > 2 else None
-failures = []
-def check(ok, what):
-    print(('ok   ' if ok else 'FAIL ') + what)
-    if not ok: failures.append(what)
 
-def node(page, key, ev):
-    return page.evaluate("([k, ev]) => { const n = Array.from(document.querySelectorAll('#sk g.nd')).find(n => n.__data__.key === k); if (!n) return false; const r = n.querySelector('rect').getBoundingClientRect();"
-                         " n.dispatchEvent(new MouseEvent(ev, { bubbles: true, cancelable: true, button: ev === 'contextmenu' ? 2 : 0, clientX: r.x + 2, clientY: r.y + 2 })); return true; }", [key, ev])
 menu_open = lambda page: page.evaluate("() => document.querySelector('#lookupMenu').classList.contains('on')")
-panel = lambda page: page.evaluate("() => (document.querySelector('#detail h2') || {}).innerText || ''")
 
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+    b = launch(p)
     ctx = b.new_context(viewport={"width": 1440, "height": 900})
     page = ctx.new_page()
     errs = []
@@ -111,5 +105,4 @@ with sync_playwright() as p:
             check(page.evaluate("() => Array.from(document.querySelectorAll('#detail h3')).some(h => h.textContent.startsWith('Look up'))"), 'the host graph\'s host panel has a Look up row')
     check(not errs, 'no page errors ' + str(errs))
     b.close()
-print('\n' + ('all look-up checks passed' if not failures else str(len(failures)) + ' failed'))
-sys.exit(1 if failures else 0)
+finish('all look-up checks passed')

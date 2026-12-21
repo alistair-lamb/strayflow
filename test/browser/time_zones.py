@@ -4,19 +4,15 @@ without moving the window, and is remembered. Not part of npm test: it needs Pyt
   python3 -m http.server 8765 &      (in the folder holding the built page, with its demo capture)
   python3 test/browser/time_zones.py http://localhost:8765/strayflow.html
 Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow"""
-import sys, re, time
+import os, sys, re, time
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import check, finish, settle, launch, ready, q, panel, blur, typed, node, node_xy, tl_drag, brush_px  # noqa: E402
 
 url = sys.argv[1].split('#')[0]
 origin = re.match(r'https?://[^/]+', url).group(0)
-failures = []
-def check(ok, what):
-    print(('ok   ' if ok else 'FAIL ') + what)
-    if not ok: failures.append(what)
-def settle(page, s=0.7): time.sleep(s)
-q = lambda page: page.input_value('#q')
 term = lambda page: (re.search(r'time:(\S+)', q(page)) or [None, None])[1]
 brush = lambda page: page.evaluate("() => { const s = document.querySelector('#tl .selection'); return s && getComputedStyle(s).display !== 'none' ? [Math.round(+s.getAttribute('x') * 10) / 10, Math.round(+s.getAttribute('width') * 10) / 10] : null; }")
 showing = lambda page: re.search(r'Showing ([\d,]+)', page.inner_text('#sub')).group(1)
@@ -25,7 +21,7 @@ def clock(utc_hms, zone):   # a UTC clock time on the demo's day, as that zone's
     return d.strftime('%H:%M:%S')
 
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+    b = launch(p)
     errs = []
     def browser_in(zone):
         ctx = b.new_context(viewport={"width": 1440, "height": 900}, timezone_id=zone)
@@ -74,5 +70,4 @@ with sync_playwright() as p:
 
     check(not errs, 'no page errors ' + '; '.join(errs))
     b.close()
-print('\n' + (str(len(failures)) + ' FAILED' if failures else 'all passed'))
-sys.exit(1 if failures else 0)
+finish()
