@@ -35,6 +35,7 @@ html = html
   .replace('<!--TRIAGE-->', () => safe(r('./src/triage.js')))
   .replace('<!--EXCLUDE-->', () => safe(r('./src/exclude.js')))
   .replace('<!--VIEWLINK-->', () => safe(r('./src/viewlink.js')))
+  .replace('<!--HUNT-->', () => safe(r('./src/hunt.js')))
   .replace('<!--SITES-->', () => gzipSync(r('./lists/top-sites.txt'), { level: 9 }).toString('base64'))
   .replace('<!--THREATS-->', () => gzipSync(r('./lists/intel.json'), { level: 9 }).toString('base64'))
   .replace('<!--NETWORKS-->', () => r('./lists/owner-networks.txt').trim())

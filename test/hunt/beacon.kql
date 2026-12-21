@@ -1,0 +1,80 @@
+// strayflow hunt: the destination, from every host
+// Seen: 192.168.1.23 -> 203.0.113.66 8443/tcp, 21 sessions, about every 58 s
+// Score 100 (high): periodic +20, no-dns +35, no-sni +20, upload +15, same-size +10
+// Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
+// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+let dest_ip = "203.0.113.66";
+let lookback = 30d;
+DeviceNetworkEvents
+| where Timestamp > ago(lookback)
+| where RemoteIP == dest_ip
+| summarize connections = count(), first_seen = min(Timestamp), last_seen = max(Timestamp) by DeviceName, LocalIP, RemoteIP, RemotePort
+| order by connections desc
+
+// ----------------------------------------------------------------
+
+// strayflow hunt: the same check-in rhythm to this destination
+// Seen: 192.168.1.23 -> 203.0.113.66 8443/tcp, 21 sessions, about every 58 s
+// Score 100 (high): periodic +20, no-dns +35, no-sni +20, upload +15, same-size +10
+// Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
+// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+let dest_ip = "203.0.113.66";
+let interval = 58.5;   // seconds
+let tolerance = 0.1;
+let min_connections = 5;
+let lookback = 30d;
+DeviceNetworkEvents
+| where Timestamp > ago(lookback)
+| where RemoteIP == dest_ip
+| project Timestamp, DeviceName, LocalIP, RemoteIP, RemotePort
+| sort by DeviceName asc, Timestamp asc
+| extend gap = datetime_diff('second', Timestamp, prev(Timestamp)), same_host = DeviceName == prev(DeviceName)
+| where same_host and isnotnull(gap)
+| summarize gaps = count(), median_gap = percentile(gap, 50), avg_gap = avg(gap), stdev_gap = stdev(gap) by DeviceName, LocalIP, RemoteIP, RemotePort
+| extend connections = gaps + 1, jitter = round(stdev_gap / avg_gap, 3)
+| where connections >= min_connections and median_gap between ((interval * (1 - tolerance)) .. (interval * (1 + tolerance)))
+| order by jitter asc
+
+// ----------------------------------------------------------------
+
+// strayflow hunt: the certificate and TLS fingerprint
+// Seen: 192.168.1.23 -> 203.0.113.66 8443/tcp, 21 sessions, about every 58 s
+// Score 100 (high): periodic +20, no-dns +35, no-sni +20, upload +15, same-size +10
+// Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
+// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+// Defender records TLS details for inspected connections (ActionType SslConnectionInspected) in AdditionalFields;
+// which keys appear depends on the sensor version, so check yours. It has no JA4 (strayflow saw t13i050200_e133e205ac38_b0ac53b37fa7), and no certificate hash.
+let dest_ip = "203.0.113.66";
+let lookback = 30d;
+DeviceNetworkEvents
+| where Timestamp > ago(lookback)
+| where RemoteIP == dest_ip
+| where ActionType == "SslConnectionInspected"
+| extend server_name = tostring(AdditionalFields.server_name), issuer = tostring(AdditionalFields.issuer), subject = tostring(AdditionalFields.subject)
+| summarize connections = count() by DeviceName, RemoteIP, server_name, subject, issuer
+
+// the broader rule: self-signed certificates (run on its own)
+let lookback = 30d;
+DeviceNetworkEvents
+| where Timestamp > ago(lookback)
+| where ActionType == "SslConnectionInspected"
+| extend issuer = tostring(AdditionalFields.issuer), subject = tostring(AdditionalFields.subject)
+| where isnotempty(subject) and subject == issuer
+| summarize connections = count() by RemoteIP, subject
+
+// ----------------------------------------------------------------
+
+// strayflow hunt: large uploads to this destination
+// Seen: 192.168.1.23 -> 203.0.113.66 8443/tcp, 21 sessions, about every 58 s
+// Score 100 (high): periodic +20, no-dns +35, no-sni +20, upload +15, same-size +10
+// Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
+// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+// byte counts come from firewalls (CommonSecurityLog); Defender's network events don't have them
+let dest_ip = "203.0.113.66";
+let lookback = 30d;
+CommonSecurityLog
+| where TimeGenerated > ago(lookback)
+| where DestinationIP == dest_ip
+| summarize sent = sum(SentBytes), received = sum(ReceivedBytes) by SourceIP, DestinationIP
+| where sent >= 1000000 and sent > 3 * received
+| order by sent desc

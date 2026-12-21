@@ -1213,7 +1213,9 @@
       fl.slice(0, 300).map((f) => '<tr><td>' + fmtClock(new Date(f.first * 1000)) + '</td><td>' + (f.cp || '—') + '</td><td>' + fmtDur(f.last - f.first) + '</td><td>' + fmtBytes(f.bc) + '</td><td>' + fmtBytes(f.bs) + '</td><td>' +
         (f.proto === 6 ? (f.rst ? 'reset' : f.fin ? 'closed' : f.synack ? 'open' : f.syn ? 'no reply' : 'mid-stream') : f.pn) + '</td></tr>').join('') +
       '</table></div>' + (fl.length > 300 ? '<p class="note">First 300 of ' + fl.length + ' sessions.</p>' : '');
-    h += '<div class="acts"><button data-act="include-conv" data-k="' + esc(c.key) + '">Show only this</button><button data-act="exclude-conv" data-k="' + esc(c.key) + '">Hide this</button><button data-act="copy-conv" data-k="' + esc(c.key) + '">Copy as JSON</button></div>';
+    const flaggedConv = D.triage.get(c.key).tags.some((g) => g.warn);
+    h += '<div class="acts">' + (flaggedConv ? '<button data-act="hunt" data-k="' + esc(c.key) + '" title="Queries to look for the same pattern across a SIEM">Export hunt</button>' : '') +
+      '<button data-act="include-conv" data-k="' + esc(c.key) + '">Show only this</button><button data-act="exclude-conv" data-k="' + esc(c.key) + '">Hide this</button><button data-act="copy-conv" data-k="' + esc(c.key) + '">Copy as JSON</button></div>';
     return h;
   }
 
@@ -1247,6 +1249,7 @@
     else if (act === 'try') setQuery(a.dataset.q);
     else if (act === 'ja4') setQuery('ja4:' + a.dataset.v);
     else if (act === 'more') addToken('score>=15');
+    else if (act === 'hunt') { const c = (VIEW.convMap.get(a.dataset.k)); if (c) openHunt([c], 'this conversation'); }
     else if (act === 'include' || act === 'exclude') addToken((act === 'exclude' ? '!' : '') + a.dataset.f + ':' + a.dataset.v);
     else if (act === 'include-conv' || act === 'exclude-conv') {
       const c = VIEW.convMap.get(a.dataset.k);
@@ -1556,6 +1559,7 @@
   const pop = $('#exportPop');
   pop.innerHTML = '<button data-x="link" title="Holds your filter and view settings. Nothing from the capture.">Copy link to this view</button>' +
     (IN_FRAME ? '' : '<button data-x="png">Download diagram as PNG</button><button data-x="svg">Download diagram as SVG</button><button data-x="json">Download view as JSON</button>') +
+    '<button data-x="hunt" title="SIEM queries for every flagged conversation in the diagram">Hunt queries for this view</button>' +
     '<button data-x="copypng">Copy diagram as PNG</button><button data-x="copysvg">Copy diagram as SVG</button><button data-x="copy">Copy view as JSON</button>';
   $('#exportBtn').addEventListener('click', (e) => { e.stopPropagation(); pop.classList.toggle('on'); });
   document.addEventListener('click', () => pop.classList.remove('on'));
@@ -1563,6 +1567,13 @@
     const x = e.target.dataset.x;
     if (!x || !D) return;
     const base = D.name.replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '_');
+    if (x === 'hunt') {
+      const shown = VIEW.pages ? VIEW.pages[S.page].convs : VIEW.convs;   // the page on screen, when there are pages
+      const flagged = shown.filter((c) => D.triage.get(c.key).tags.some((g) => g.warn));
+      if (!flagged.length) toast('Nothing in this view is flagged, so there is nothing to hunt for');
+      else openHunt(flagged, VIEW.pages ? 'page ' + (S.page + 1) + ' of ' + VIEW.pages.length : 'this view');
+      return;
+    }
     if (x === 'json') download(base + '.strayflow.json', 'application/json', JSON.stringify(viewJSON(), null, 2));
     if (x === 'svg') download(base + '.svg', 'image/svg+xml', svgString());
     if (x === 'link') copyText(viewLink(), S.query ? 'Link copied. It includes your filter text' : 'Link copied');
@@ -1575,6 +1586,46 @@
     if (x === 'copy') copyText(JSON.stringify(viewJSON(), null, 2), 'View copied as JSON');
     if (x === 'copysvg') copyText(svgString(), 'Diagram copied as SVG');
   });
+
+  // ------------------------------------------------------------ hunt export
+  // Queries that look for what made a conversation score across a whole SIEM. The language, look-back and field names
+  // are remembered in this browser.
+  const huntOv = $('#huntOv');
+  let huntSet = { lang: 'spl', lookback: '30d', fields: {} };
+  try { huntSet = { ...huntSet, ...JSON.parse(localStorage.getItem('strayflow-hunt') || '{}') }; } catch (e) { /* storage unavailable */ }
+  let huntConvs = [], huntWhat = '';
+  function openHunt(convs, what) {
+    huntConvs = convs; huntWhat = what;
+    $('#huntLang').innerHTML = Object.entries(StrayflowHunt.LANGS).map(([k, v]) => '<option value="' + k + '"' + (k === huntSet.lang ? ' selected' : '') + '>' + esc(v) + '</option>').join('');
+    $('#huntBack').value = huntSet.lookback;
+    $('#huntFields').value = Object.entries(huntSet.fields[huntSet.lang] || {}).map(([k, v]) => k + '=' + v).join('\n');
+    huntOv.classList.add('on');
+    makeHunt();
+  }
+  function makeHunt() {
+    const lang = $('#huntLang').value;
+    const { fields, unknown } = StrayflowHunt.parseFields($('#huntFields').value, lang);
+    $('#huntRoles').textContent = 'Roles for this language: ' + Object.keys(StrayflowHunt.FIELDS[lang]).join(', ') + (unknown.length ? '. Not a role here: ' + unknown.join(', ') : '');
+    $('#huntRoles').classList.toggle('err', unknown.length > 0);
+    const cases = huntConvs.map((c) => StrayflowHunt.caseOf(c.flows.map((i) => D.flows[i]), D.triage.get(c.key), D.names, D.meta, D.name));
+    let text;
+    try { text = StrayflowHunt.renderAll(cases, lang, { fields, lookback: $('#huntBack').value.trim() || '30d' }); $('#huntBack').classList.remove('bad'); }
+    catch (e) { text = e.message; $('#huntBack').classList.add('bad'); }
+    $('#huntOut').textContent = text;
+    $('#huntT').textContent = 'Hunt queries: ' + huntWhat + (cases.length > 1 ? ', ' + cases.length + ' flagged conversations' : '');
+    huntSet.lang = lang; huntSet.lookback = $('#huntBack').value.trim() || '30d'; huntSet.fields[lang] = fields;
+    try { localStorage.setItem('strayflow-hunt', JSON.stringify(huntSet)); } catch (e) { /* storage unavailable */ }
+  }
+  for (const id of ['#huntLang', '#huntBack', '#huntFields']) $(id).addEventListener('input', makeHunt);
+  huntOv.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-h]');
+    if (e.target === huntOv || (b && b.dataset.h === 'close')) { huntOv.classList.remove('on'); return; }
+    if (!b) return;
+    const text = $('#huntOut').textContent, lang = $('#huntLang').value;
+    if (b.dataset.h === 'copy') copyText(text, 'Queries copied');
+    if (b.dataset.h === 'save') download(D.name.replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '_') + '-hunt.' + (lang.startsWith('spl') ? 'spl' : lang), 'text/plain', text);
+  });
+  huntOv.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); huntOv.classList.remove('on'); } });
 
   // ------------------------------------------------------------ files
   async function isList(f) {   // a .json may be threat intel, or a Zeek log
@@ -1603,7 +1654,7 @@
   window.addEventListener('drop', (e) => { e.preventDefault(); dragDepth = 0; dropOv.classList.remove('on'); openFiles(e.dataTransfer.files); });
 
   document.addEventListener('keydown', (e) => {
-    if (e.target === qEl) return;
+    if (e.target === qEl || huntOv.classList.contains('on')) return;
     if (e.key === '/') { e.preventDefault(); qEl.focus(); }
     if (e.key === 'Escape') { S.sel = null; applyFocus(); refreshDetail(); detail.classList.remove('open'); }
     if (e.key === ' ' && e.target === document.body) { e.preventDefault(); S.playing ? stopPlay() : startPlay(); }

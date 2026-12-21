@@ -1,0 +1,15 @@
+// strayflow hunt: bursts of lookups for names that don't exist
+// Seen: 192.168.50.11 -> 192.168.50.1 53/udp, 15 sessions
+// Score 30 (low): nx-burst +30
+// Capture: rules.pcap, 2026-12-13 03:00:10 UTC to 2026-12-13 03:02:07 UTC
+// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+let min_domains = 10;
+let lookback = 30d;
+DnsEvents
+| where TimeGenerated > ago(lookback)
+| where ResultCode == 3   // NXDOMAIN
+| extend query = tolower(trim_end(@"\.", Name))
+| extend domain = extract(@"([^.]+\.[^.]+)$", 1, query)
+| summarize domains = dcount(domain), examples = make_set(domain, 5) by ClientIP, bin(TimeGenerated, 1h)
+| where domains >= min_domains
+| order by domains desc

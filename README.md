@@ -193,6 +193,26 @@ A 5.6 GB capture took 19 seconds and 204 MB of memory, and became a 1.4 MB file.
 
 **Zeek logs** open in the viewer too. `conn.log` is enough; select `dns.log`, `ssl.log`, `http.log` and `x509.log` along with it for names, TLS details, requests and certificates. Tab-separated and JSON logs both work. The logs only have totals per session, so the timeline is an estimate, and check-ins inside one connection can't be seen.
 
+## Hunt export
+
+Found something in one capture? **Export hunt**, in a flagged conversation's details, writes queries that look for the same thing across a whole SIEM; **Export → Hunt queries for this view** does it for every flagged conversation on screen. On the command line:
+
+```sh
+node tools/strayflow.mjs hunt capture.pcap --lang spl        # or spl-zeek, kql, cql
+node tools/strayflow.mjs hunt capture.pcap --lang kql --min-score high --field src_ip=LocalIP
+```
+
+| Language | Searches |
+|---|---|
+| `spl` | Splunk, through the CIM data models: `Network_Traffic`, `Web`, `Network_Resolution`, `Certificates` |
+| `spl-zeek` | Splunk, over Zeek's conn, http, dns, ssl and x509 logs |
+| `kql` | Microsoft Sentinel and Defender: `DeviceNetworkEvents`, `CommonSecurityLog`, `DnsEvents` |
+| `cql` | CrowdStrike Falcon LogScale: `NetworkConnectIP4`, `DnsRequest` |
+
+Each query hunts the pattern that made the conversation score, not just its address: a beacon becomes connections to that destination grouped by host and checked for the same interval (within strayflow's tolerance); a user agent becomes the exact string plus the rule behind it (no user agent, a scripting tool, an old browser); a certificate becomes its fingerprint plus the self-signed and brand-new rule; scans, sweeps, DNS tunnelling, bursts of made-up names and password guessing use strayflow's own thresholds. Every query starts with a comment saying what strayflow saw, the score and tags and the capture's dates, then the values to change: the address or name, the thresholds and how far back to look.
+
+**Limits.** Field names vary between environments. Every field has a role you can rename, in the dialog's "Your field names" or with `--field role=name` (`strayflow hunt --fields` lists them). Where a source doesn't record something (JA4 isn't in the CIM, Falcon's sensor events have no user agents or certificates), the query says so in a comment rather than inventing a field. The LogScale beacon check only has the average gap to go on, not each gap's jitter. The queries follow each product's documented syntax and are checked for it (the KQL with Microsoft's own parser, `node tools/check_hunt.mjs`), but they haven't been run against a live Splunk, Sentinel or LogScale, so treat them as a starting point.
+
 ## Threat intel
 
 Behavior finds what nobody has reported yet. Lists add a name to what somebody has. strayflow carries a small one, gathered daily from sources that check their work: malware certificates from abuse.ch, criminal networks from Spamhaus, and indicators published by ESET, Volexity, Zscaler and Cisco Talos. [Where it comes from and what's left out](lists/intel-sources.md).
@@ -295,7 +315,7 @@ npm test           # all tests
 npm run demo       # regenerate the synthetic capture
 ```
 
-Source lives in `src/`: `parser.js` (pure JS, also runs under Node), `quic.js`, `ja4.js` and `cert.js` (QUIC's first packets, fingerprints, certificates), `zeek.js` and `session.js` (the other file formats), `open.js` (works out which is which), `triage.js` (tags and score), `intel.js` (threat lists), `exclude.js` (hiding listed sites) and `viewlink.js` (shared views), which also run under Node, `app.js` (the viewer) and `index.html` (layout and styles).
+Source lives in `src/`: `parser.js` (pure JS, also runs under Node), `quic.js`, `ja4.js` and `cert.js` (QUIC's first packets, fingerprints, certificates), `zeek.js` and `session.js` (the other file formats), `open.js` (works out which is which), `triage.js` (tags and score), `intel.js` (threat lists), `exclude.js` (hiding listed sites), `viewlink.js` (shared views) and `hunt.js` (SIEM hunt queries), which also run under Node, `app.js` (the viewer) and `index.html` (layout and styles).
 
 ## Limits
 

@@ -1,0 +1,24 @@
+``` strayflow hunt: the destination, from every host
+    Seen: 192.168.50.18 -> 203.0.113.50 icmp, 1 session
+    Score 35 (low): icmp-tunnel +35
+    Capture: rules.pcap, 2026-12-13 03:00:10 UTC to 2026-12-13 03:02:07 UTC
+    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+| tstats summariesonly=false count min(_time) as first_seen max(_time) as last_seen sum(All_Traffic.bytes_out) as bytes_out from datamodel=Network_Traffic.All_Traffic
+    where All_Traffic.dest_ip="203.0.113.50" earliest=-30d latest=now
+    by All_Traffic.src_ip All_Traffic.dest_ip All_Traffic.dest_port
+| convert ctime(first_seen) ctime(last_seen)
+| sort 0 - count
+
+``` ---------------------------------------------------------------- ```
+
+``` strayflow hunt: data hidden in pings
+    Seen: 192.168.50.18 -> 203.0.113.50 icmp, 1 session
+    Score 35 (low): icmp-tunnel +35
+    Capture: rules.pcap, 2026-12-13 03:00:10 UTC to 2026-12-13 03:02:07 UTC
+    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+| tstats summariesonly=false count sum(All_Traffic.bytes_out) as sent from datamodel=Network_Traffic.All_Traffic
+    where All_Traffic.transport="icmp" earliest=-30d latest=now
+    by _time span=1h All_Traffic.src_ip All_Traffic.dest_ip
+| eval avg_size=round(sent/count)
+| where count>=20 AND (avg_size>200 OR sent>50000)
+| sort 0 - sent

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // strayflow on the command line: triage a capture of any size, and save it as a small file the viewer opens.
 // Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow
-import { createReadStream, createWriteStream, readFileSync, statSync } from 'node:fs';
+import { createReadStream, createWriteStream, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { once } from 'node:events';
 import { parseArgs } from 'node:util';
@@ -13,6 +13,7 @@ const Triage = require('../src/triage.js');
 const Session = require('../src/session.js');
 const Intel = require('../src/intel.js');
 const Exclude = require('../src/exclude.js');
+const Hunt = require('../src/hunt.js');
 
 const HELP = `Usage: strayflow <capture> [options]
 
@@ -28,20 +29,63 @@ prints the conversations most worth a look. Nothing leaves this machine.
 
   strayflow big.pcap -o big.strayflow.gz
   ssh router tcpdump -i eth0 -w - | strayflow -
+
+  strayflow hunt <capture> --lang spl|spl-zeek|kql|cql   SIEM queries for what scored
+                                                         (strayflow hunt --help)
 `;
+const HUNT_HELP = `Usage: strayflow hunt <capture> --lang <language> [options]
+
+Prints a query for every conversation that scores at least --min-score, to look for the same pattern across a
+whole SIEM: the destination from every host, plus the behaviour that made it score (a beacon's rhythm, a user
+agent, a certificate, a scan, DNS tunnelling...). The same queries the viewer's "Export hunt" gives.
+
+  -l, --lang <lang>       spl       Splunk, CIM data models (Network_Traffic, Web, Network_Resolution, Certificates)
+                          spl-zeek  Splunk, Zeek logs
+                          kql       Microsoft Sentinel / Defender (DeviceNetworkEvents, CommonSecurityLog, DnsEvents)
+                          cql       CrowdStrike Falcon LogScale
+  -s, --min-score <s>     medium (40, the default), high (60) or a number from 1 to 100
+  -f, --field <role=name> use your own field name for a role, e.g. --field src_ip=LocalIP (repeat as needed;
+                          --fields lists the roles and their defaults)
+      --lookback <time>   how far back the queries search (default 30d)
+  -o, --out <file>        write the queries to a file instead of the screen
+  -i, --intel <file>      also look for the indicators in this file
+  -h, --help
+
+The queries follow each product's documented syntax and are checked for it, but haven't been run against a live
+Splunk, Sentinel or LogScale. Field names vary between environments.
+`;
+const HUNTING = process.argv[2] === 'hunt';
 
 let args;
 try {
-  args = parseArgs({ allowPositionals: true, options: { out: { type: 'string', short: 'o' }, top: { type: 'string', short: 'n', default: '10' }, bin: { type: 'string', short: 'b', default: '1' }, intel: { type: 'string', short: 'i', multiple: true, default: [] }, help: { type: 'boolean', short: 'h' } } });
+  args = HUNTING
+    ? parseArgs({ args: process.argv.slice(3), allowPositionals: true, options: { lang: { type: 'string', short: 'l' }, 'min-score': { type: 'string', short: 's', default: 'medium' }, field: { type: 'string', short: 'f', multiple: true, default: [] }, fields: { type: 'boolean' }, lookback: { type: 'string', default: '30d' }, out: { type: 'string', short: 'o' }, intel: { type: 'string', short: 'i', multiple: true, default: [] }, help: { type: 'boolean', short: 'h' } } })
+    : parseArgs({ allowPositionals: true, options: { out: { type: 'string', short: 'o' }, top: { type: 'string', short: 'n', default: '10' }, bin: { type: 'string', short: 'b', default: '1' }, intel: { type: 'string', short: 'i', multiple: true, default: [] }, help: { type: 'boolean', short: 'h' } } });
 } catch (e) { fail(e.message); }
 const [file, extra] = args.positionals;
-if (args.values.help) { process.stdout.write(HELP); process.exit(0); }
-if (!file) { process.stderr.write(HELP); process.exit(2); }
+if (args.values.help) { process.stdout.write(HUNTING ? HUNT_HELP : HELP); process.exit(0); }
+if (HUNTING && args.values.fields) {   // the roles, and what each is called by default
+  for (const [lang, map] of Object.entries(Hunt.FIELDS)) { console.log(lang); for (const [role, name] of Object.entries(map)) console.log('  ' + role.padEnd(13) + name); }
+  process.exit(0);
+}
+if (!file) { process.stderr.write(HUNTING ? HUNT_HELP : HELP); process.exit(2); }
 if (extra) fail('One capture at a time, please');
-const bin = Number(args.values.bin), top = Number(args.values.top);
+const bin = HUNTING ? 3600 : Number(args.values.bin), top = HUNTING ? 0 : Number(args.values.top);
 if (!(bin > 0)) fail('--bin must be a number of seconds');
 if (!(top >= 0)) fail('--top must be a number');
 if (args.values.out && args.values.out === file) fail('The output would overwrite the capture');
+let huntOpts = null;
+if (HUNTING) {
+  const lang = args.values.lang;
+  if (!lang || !Hunt.LANGS[lang]) fail('hunt needs --lang: ' + Object.keys(Hunt.LANGS).join(', '));
+  const { fields, unknown } = Hunt.parseFields(args.values.field.join('\n'), lang);
+  if (unknown.length) fail('no such field role for ' + lang + ': ' + unknown.join(', ') + ' (strayflow hunt --fields lists them)');
+  if (args.values.field.some((x) => !/=/.test(x))) fail('--field is role=name, e.g. --field src_ip=LocalIP');
+  const min = { medium: 40, high: 60 }[args.values['min-score']] || Number(args.values['min-score']);
+  if (!(min >= 1 && min <= 100)) fail('--min-score is medium, high or a number from 1 to 100');
+  huntOpts = { lang, fields, min, lookback: args.values.lookback };
+  try { Hunt.render({ client: '', server: '', svc: '', tags: [], domains: [], uas: [], ja4: [], certs: [], capture: {} }, lang, huntOpts); } catch (e) { fail(e.message); }
+}
 
 function fail(msg) { process.stderr.write('strayflow: ' + msg + '\n'); process.exit(1); }
 // names come from the capture, so keep them from sending codes to the terminal
@@ -89,6 +133,18 @@ try {
   const r = parser.finish();
   if (!r.flows.length) fail('no IP traffic found');
 
+  if (HUNTING) {
+    const ctx = { names: r.names, dnsSeen: r.meta.dnsSeen, dynDns, popular: Exclude.parseList(list('top-sites.txt')).domains, intel };
+    const marks = Triage.analyze(Triage.label(r.flows), ctx);
+    const by = new Map();
+    for (const f of r.flows) { const k = Triage.convKey(f); if (marks.get(k).score >= huntOpts.min) { if (!by.has(k)) by.set(k, []); by.get(k).push(f); } }
+    const cases = Array.from(by, ([k, fl]) => Hunt.caseOf(fl, marks.get(k), r.names, r.meta, file === '-' ? 'standard input' : file.split(/[\\/]/).pop()));
+    if (!cases.length) { process.stderr.write('Nothing scores ' + huntOpts.min + ' or more, so there is nothing to hunt for\n'); process.exit(0); }
+    const text = Hunt.renderAll(cases, huntOpts.lang, huntOpts);
+    if (args.values.out) { writeFileSync(args.values.out, text); process.stderr.write(cases.length + (cases.length === 1 ? ' conversation' : ' conversations') + ' -> ' + args.values.out + '\n'); }
+    else process.stdout.write(text);
+    process.exit(0);
+  }
   const marks = Triage.analyze(Triage.label(r.flows), { names: r.names, dnsSeen: r.meta.dnsSeen, dynDns, popular: Exclude.parseList(list('top-sites.txt')).domains, intel });
   const convs = new Map();
   for (const f of r.flows) {

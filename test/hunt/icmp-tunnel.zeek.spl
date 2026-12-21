@@ -1,0 +1,25 @@
+``` strayflow hunt: the destination, from every host
+    Seen: 192.168.50.18 -> 203.0.113.50 icmp, 1 session
+    Score 35 (low): icmp-tunnel +35
+    Capture: rules.pcap, 2026-12-13 03:00:10 UTC to 2026-12-13 03:02:07 UTC
+    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+index=zeek sourcetype="bro:conn:json" id.resp_h="203.0.113.50" earliest=-30d latest=now
+| rename "id.orig_h" as src_ip, "id.resp_h" as dest_ip, "id.resp_p" as dest_port
+| stats count min(_time) as first_seen max(_time) as last_seen sum(orig_bytes) as bytes_out by src_ip dest_ip dest_port
+| convert ctime(first_seen) ctime(last_seen)
+| sort 0 - count
+
+``` ---------------------------------------------------------------- ```
+
+``` strayflow hunt: data hidden in pings
+    Seen: 192.168.50.18 -> 203.0.113.50 icmp, 1 session
+    Score 35 (low): icmp-tunnel +35
+    Capture: rules.pcap, 2026-12-13 03:00:10 UTC to 2026-12-13 03:02:07 UTC
+    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+index=zeek sourcetype="bro:conn:json" proto="icmp" earliest=-30d latest=now
+| rename "id.orig_h" as src_ip, "id.resp_h" as dest_ip, "id.resp_p" as dest_port
+| bin _time span=1h
+| stats count sum(orig_bytes) as sent by _time src_ip dest_ip
+| eval avg_size=round(sent/count)
+| where count>=20 AND (avg_size>200 OR sent>50000)
+| sort 0 - sent
