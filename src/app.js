@@ -807,6 +807,7 @@
       .on('mouseenter', (e, d) => { S.hover = { type: 'node', key: d.id }; applyFocus(); showNodeTip(e, d); })
       .on('mousemove', moveTip)
       .on('mouseleave', () => { S.hover = null; applyFocus(); hideTip(); })
+      .on('contextmenu', (e, d) => { if (d.col !== 'v' && !d.other) openLookupMenu(e, d.key); })
       .on('click', (e, d) => {
         e.stopPropagation();
         if (d.other) { spreadPage(); return; }
@@ -1266,6 +1267,7 @@
       h += '<dt>Service</dt><dd>' + esc(nd.key === '443/udp' ? 'quic' : SERVICES[p] || 'unknown') + '</dd>';
     }
     h += '</dl>';
+    if (nd.col !== 'v' && !nd.other) h += lookupHTML(nd.key);
     h += '<div class="grid" style="margin-top:12px"><div class="stat"><div>Sent</div><b>' + fmtBytes(bc) + '</b></div><div class="stat"><div>Received</div><b>' + fmtBytes(bs) + '</b></div></div>';
     h += '<div class="acts">' + (nd.col !== 'v' && !nd.other ? '<button data-act="graph" data-v="' + esc(nd.key) + '" title="Everything this host talked to, as a graph">Host graph</button>' : '') +
       '<button data-act="include" data-f="' + field + '" data-v="' + esc(nd.key) + '">Show only this</button><button data-act="exclude" data-f="' + field + '" data-v="' + esc(nd.key) + '">Hide this</button></div>';
@@ -1322,6 +1324,7 @@
       '<dt>First seen</dt><dd>' + fmtStamp(new Date(c.first * 1000)) + '</dd>' +
       '<dt>Last seen</dt><dd>' + fmtStamp(new Date(c.last * 1000)) + '</dd>' +
       '<dt>Span</dt><dd>' + fmtDur(c.last - c.first) + '</dd></dl>';
+    h += lookupHTML(c.c, 'Source') + lookupHTML(c.s, 'Destination');
     const certs = Array.from(new Map(fl.filter((f) => f.cert).map((f) => [f.cert.sha256, f.cert])).values());
     const tlsv = Array.from(new Set(fl.map((f) => f.tlsv).filter(Boolean))).map((v) => TLS_NAME[v] || v.toString(16)).join(', ');
     if (certs.length || tlsv) {
@@ -1389,6 +1392,7 @@
     else if (act === 'hg-expand') { expandHost(a.dataset.v); refreshDetail(); }
     else if (act === 'hg-sankey') { closeHostGraph(true); addToken('ip:' + a.dataset.v); }
     else if (act === 'hunt') { const c = (HG.on ? HG.view : VIEW).convMap.get(a.dataset.k); if (c) openHunt([c], 'this conversation'); }
+    else if (act === 'copy-ind') copyText(a.dataset.v, 'Copied ' + a.dataset.v);
     else if (act === 'include' || act === 'exclude') addToken((act === 'exclude' ? '!' : '') + a.dataset.f + ':' + a.dataset.v);
     else if (act === 'include-conv' || act === 'exclude-conv') {
       const c = VIEW.convMap.get(a.dataset.k);
@@ -1792,6 +1796,7 @@
       .attr('class', (d) => 'hgn ' + nodeBand(d) + (d.id === HG.center ? ' center' : '') + (d.expanded ? ' open' : '') + (sel.type === 'hnode' && sel.key === d.id ? ' on' : ''))
       .classed('off', (d) => d.more ? !live.has(d.parent) : !live.has(d.id))
       .on('mouseenter', (e, d) => { tip.innerHTML = hgNodeTip(d); tip.classList.add('on'); placeTip(e); })
+      .on('contextmenu', (e, d) => { if (!d.more) openLookupMenu(e, d.id); })
       .on('mousemove', moveTip).on('mouseleave', hideTip)
       .on('click', (e, d) => {
         e.stopPropagation(); hideTip();
@@ -1840,6 +1845,7 @@
     if (top) h += '<div><span class="tag s ' + D.triage.get(convs[0].key).level + '" title="Its highest-scoring conversation">' + top + '</span>' + Array.from(tags).sort((a, b) => b[1] - a[1]).map(([id, n]) => '<span class="tag w">' + esc(id) + (n > 1 ? ' ×' + n : '') + '</span>').join('') + '</div>';
     else h += '<p class="note">Nothing this host did scores.</p>';
     if (isPrivate(ip) && D.macs[ip]) h += '<dl class="kv" style="margin-top:10px"><dt>MAC</dt><dd class="mono">' + esc(D.macs[ip]) + '</dd></dl>';
+    h += lookupHTML(ip);
     h += '<div class="acts">' + (ip !== HG.center ? '<button data-act="hg-center" data-v="' + esc(ip) + '">Put it in the middle</button>' : '') +
       (!nd.expanded && HG.nodes.has(ip) ? '<button data-act="hg-expand" data-v="' + esc(ip) + '">Show its connections</button>' : '') +
       '<button data-act="hg-sankey" data-v="' + esc(ip) + '">Show it in the Sankey</button></div>';
@@ -1860,6 +1866,40 @@
 
   hgSvg.on('click', () => { if (S.sel && S.sel.key !== HG.center) { S.sel = { type: 'hnode', key: HG.center }; refreshDetail(); drawHostGraph(); } });
   new ResizeObserver(() => { if (HG.on) { const b = $('#hg').getBoundingClientRect(); hgSvg.attr('width', b.width).attr('height', b.height); drawTimeline(hgTimelineView()); } }).observe($('#hgv'));
+  // ------------------------------------------------------------ look-up links
+  // Reputation pages for a host's address and names, as plain links. Nothing is looked up until a link is clicked,
+  // and the site isn't told which page sent you (rel="noreferrer"). Inside addresses get no address look-ups.
+  const linkHTML = (l) => '<a href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">' + esc(l.name) + '</a>';
+  const copyHTML = (v) => '<button data-act="copy-ind" data-v="' + esc(v) + '" title="Copy ' + esc(v) + ', to look it up yourself">Copy</button>';
+  function lookupHTML(ip, label) {
+    const r = StrayflowLookup.forHost(ip, D.names[ip]);
+    if (!r.items.length && !label) return r.skipped ? '<h3>Look up</h3><p class="note">Nothing to look up: ' + esc(ip) + ' is a ' + esc(r.skipped) + ' address, and no public name was seen for it.</p>' : '';
+    if (!r.items.length) return '';
+    return '<h3>Look up' + (label ? ' · ' + esc(label.toLowerCase()) : '') + '</h3>' +
+      r.items.map((i) => '<div class="lk"><span class="mono">' + esc(i.value) + '</span><span>' + i.links.map(linkHTML).join('') + copyHTML(i.value) + '</span></div>').join('') +
+      (r.skipped ? '<p class="note">No look-ups for the address itself: it is ' + esc(r.skipped) + '.</p>' : '') +
+      '<p class="note">Each opens the site in a new tab. Nothing is sent until you click.</p>';
+  }
+  const lookupMenu = $('#lookupMenu');
+  function openLookupMenu(e, ip) {
+    e.preventDefault(); e.stopPropagation();
+    hideTip();
+    const r = StrayflowLookup.forHost(ip, D.names[ip]);
+    lookupMenu.innerHTML = '<div class="lh">Look up</div>' + (r.items.length
+      ? r.items.map((i) => '<div class="lv mono">' + esc(i.value) + '</div>' + i.links.map(linkHTML).join('') + copyHTML(i.value)).join('')
+      : '<div class="lv">' + esc(ip) + ' is a ' + esc(r.skipped || 'local') + ' address, with no public name: nothing to look up.</div><div class="lv">' + copyHTML(ip) + '</div>');
+    lookupMenu.classList.add('on');
+    const w = lookupMenu.offsetWidth, h = lookupMenu.offsetHeight;
+    lookupMenu.style.left = Math.max(4, Math.min(e.clientX, window.innerWidth - w - 4)) + 'px';
+    lookupMenu.style.top = Math.max(4, Math.min(e.clientY, window.innerHeight - h - 4)) + 'px';
+  }
+  lookupMenu.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act=copy-ind]');
+    if (b) copyText(b.dataset.v, 'Copied ' + b.dataset.v);
+    lookupMenu.classList.remove('on');   // a link still opens: its own click isn't stopped
+  });
+  for (const ev of ['pointerdown', 'click', 'wheel', 'resize', 'blur']) window.addEventListener(ev, (e) => { if (!(e.target instanceof Node && lookupMenu.contains(e.target))) lookupMenu.classList.remove('on'); }, true);
+  lookupMenu.addEventListener('contextmenu', (e) => e.preventDefault());
 
   // ------------------------------------------------------------ export
   function convJSON(c) {
@@ -2049,6 +2089,7 @@
   document.addEventListener('keydown', (e) => {
     if (e.target === qEl || huntOv.classList.contains('on')) return;
     if (e.key === '/') { e.preventDefault(); qEl.focus(); }
+    if (e.key === 'Escape' && lookupMenu.classList.contains('on')) { lookupMenu.classList.remove('on'); return; }
     if (e.key === 'Escape' && HG.on) { if (S.sel && S.sel.key !== HG.center) { S.sel = { type: 'hnode', key: HG.center }; refreshDetail(); drawHostGraph(); } else closeHostGraph(); return; }
     if (e.key === 'Escape') { S.sel = null; applyFocus(); refreshDetail(); detail.classList.remove('open'); clearFocus(); }
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !HG.on && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {

@@ -50,6 +50,7 @@ These are real malware traffic captures published for training. They aren't incl
 | **Light or dark** | Light by default, dark one click away; the choice is remembered. |
 | **Fits the screen** | A capture with more than one screen holds splits into pages instead of growing. Each page has a share of the destinations plus every source and service that talks to them, so both ends of every band are always in view, and page 1 has the highest scores. Turn pages with the arrows under the diagram or ← →. Click a source to page through only its traffic; click it again or press Esc to go back. |
 | **Host graph** | Click a host, then **Host graph**, to see one machine at a time: it sits in the middle with everything it talked to around it, worst first. Links are coloured by score and get thicker with traffic on a log scale; each is labelled with its service, each host with its name when one was seen. Click a neighbour to add its own connections and click a link for the full details. The timeline at the bottom works the same as for the Sankey: drag a window to see what the host was doing then, or press ▶ to watch its connections appear in the order they started. **← Sankey** goes back to where you were, with the timeline as you left it. |
+| **Look it up** | A host's panel, a connection's details and a right-click on a host give links to its page on VirusTotal, AbuseIPDB, urlscan.io and Shodan, for the address and any name it was seen under, plus Copy. [Details](#look-up-links). |
 | **Inside the handshake** | JA4 fingerprints for TLS and QUIC, and server certificates up to TLS 1.2. Click a fingerprint to see everything that client software talked to. |
 | **Zeek logs and huge captures** | Open `conn.log` directly, or use the [command line](#big-captures-and-the-command-line) to turn gigabytes into a small file that opens in seconds. |
 | **Export and share** | The diagram as PNG or SVG, the view as JSON, or a link that carries your filter and settings but nothing from the capture. |
@@ -227,6 +228,19 @@ Each query hunts the pattern that made the conversation score, not just its addr
 
 **Limits.** Field names vary between environments. Every field has a role you can rename, in the dialog's "Your field names" or with `--field role=name` (`strayflow hunt --fields` lists them). Where a source doesn't record something (JA4 isn't in the CIM, Falcon's sensor events have no user agents or certificates), the query says so in a comment rather than inventing a field. The LogScale beacon check only has the average gap to go on, not each gap's jitter. The queries follow each product's documented syntax and are checked for it (the KQL with Microsoft's own parser, `node tools/check_hunt.mjs`), but they haven't been run against a live Splunk, Sentinel or LogScale, so treat them as a starting point.
 
+## Look-up links
+
+The look-ups are plain links. strayflow never sends an address or a name anywhere by itself: nothing leaves your machine until you click one, and then only that one indicator, to that one site, in a new tab that isn't told which page sent it (`rel="noopener noreferrer"`). Inside addresses (private, loopback, link-local, carrier-grade NAT, multicast, IPv6 unique local) get no address look-ups, since they mean nothing outside your network; a public name seen for them still gets its own. **Copy** puts the indicator on the clipboard, for when a link can't open.
+
+| Site | Addresses | Names |
+|---|---|---|
+| VirusTotal | `virustotal.com/gui/ip-address/<ip>` | `virustotal.com/gui/domain/<name>` |
+| AbuseIPDB | `abuseipdb.com/check/<ip>` | |
+| urlscan.io | search `ip:"<ip>"` | search `domain:"<name>"` (scans that contacted it) |
+| Shodan | `shodan.io/host/<ip>` | |
+
+Pulling reputation scores in automatically, with your own API keys, could come later as an opt-in setting. It isn't there now.
+
 ## Threat intel
 
 Behavior finds what nobody has reported yet. Lists add a name to what somebody has. strayflow carries a small one, gathered daily from sources that check their work: malware certificates from abuse.ch, criminal networks from Spamhaus, and indicators published by ESET, Volexity, Zscaler and Cisco Talos. [Where it comes from and what's left out](lists/intel-sources.md).
@@ -329,7 +343,7 @@ npm test           # all tests
 npm run demo       # regenerate the synthetic capture
 ```
 
-Source lives in `src/`: `parser.js` (pure JS, also runs under Node), `quic.js`, `ja4.js` and `cert.js` (QUIC's first packets, fingerprints, certificates), `zeek.js` and `session.js` (the other file formats), `open.js` (works out which is which), `triage.js` (tags and score), `intel.js` (threat lists), `exclude.js` (hiding listed sites), `viewlink.js` (shared views), `pager.js` (splitting a crowded diagram into pages), `carve.js` (picking and writing packets for `strayflow carve`), `hostgraph.js` (the host graph's data) and `hunt.js` (SIEM hunt queries), which also run under Node, `app.js` (the viewer) and `index.html` (layout and styles).
+Source lives in `src/`: `parser.js` (pure JS, also runs under Node), `quic.js`, `ja4.js` and `cert.js` (QUIC's first packets, fingerprints, certificates), `zeek.js` and `session.js` (the other file formats), `open.js` (works out which is which), `triage.js` (tags and score), `intel.js` (threat lists), `exclude.js` (hiding listed sites), `viewlink.js` (shared views), `pager.js` (splitting a crowded diagram into pages), `carve.js` (picking and writing packets for `strayflow carve`), `hostgraph.js` (the host graph's data), `hunt.js` (SIEM hunt queries) and `lookup.js` (look-up links), which also run under Node, `app.js` (the viewer) and `index.html` (layout and styles).
 
 ## Limits
 

@@ -67,6 +67,13 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px
 .pop.on{display:block}
 .pop button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 10px;border-radius:5px;font-size:13px}
 .pop button:hover{background:var(--raise)}
+#lookupMenu{position:fixed;width:auto;min-width:220px;max-width:340px;z-index:50}
+#lookupMenu .lh{font-size:11.5px;color:var(--muted);padding:6px 10px 2px}
+#lookupMenu .lv{font-size:12px;padding:6px 10px 2px;color:var(--ink);overflow-wrap:anywhere;white-space:normal}
+#lookupMenu .lv+.lv{padding-top:2px}
+#lookupMenu a{display:block;padding:6px 10px 6px 18px;border-radius:5px;font-size:13px;color:var(--accent);text-decoration:none}
+#lookupMenu a:hover{background:var(--raise)}
+#lookupMenu button{padding:6px 10px 6px 18px;color:var(--muted)}
 .sub{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;padding:6px 16px;font-size:12.5px;color:var(--muted);border-bottom:1px solid var(--line);background:var(--panel)}
 .sub b{color:var(--ink);font-weight:600}
 .sub .err{color:var(--warn)}
@@ -232,6 +239,11 @@ main{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;min
 #detail .score dt{font-variant-numeric:tabular-nums;font-weight:600;text-align:right}
 #detail .score dd{margin:0}
 #detail .score dd span{display:block;font-size:11.5px;color:var(--muted)}
+#detail .lk{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;margin:4px 0}
+#detail .lk .mono{font-size:12px;flex:1 1 100%;overflow-wrap:anywhere}
+#detail .lk span:last-child{display:flex;flex-wrap:wrap;gap:4px 12px}
+#detail .lk a{font-size:12.5px}
+#detail .lk button{border:0;background:none;padding:0;font-size:12.5px;color:var(--muted);text-decoration:underline dotted}
 #detail .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
 #detail .acts button{height:32px;padding:0 10px;border-radius:7px;border:1px solid var(--line);background:var(--raise);font-size:12.5px}
 #detail .acts button:hover{border-color:var(--faint)}
@@ -328,6 +340,7 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
   </div>
 </div>
 <div class="ov" id="busyOv"><div class="box"><b id="busyT">Parsing capture</b><p id="busyP">Starting…</p><div class="bar"><i id="busyBar"></i></div></div></div>
+<div class="pop" id="lookupMenu" role="menu"></div>
 <div class="pop" id="listPop">
   <button data-l="file">Choose a file…<span>Sites to hide: one domain, IP address or range per line. Or threat intel to look for, such as a ThreatFox export. It stays in this browser.</span></button>
   <button data-l="web">Update the built-in lists<span>Downloads the newest ones from strayflow's GitHub. Your capture isn't sent anywhere.</span><span id="listAge"></span></button>
@@ -3900,6 +3913,104 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch
   root.StrayflowHunt = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);
 
+/* strayflow look-up links — reputation pages for an address or a name, as plain links. Nothing is looked up until
+ * someone clicks one: strayflow never sends an indicator anywhere on its own. No DOM, runs under Node too.
+ * Copyright (c) 2026 Alistair Lamb · MIT License · https://github.com/alistair-lamb/strayflow */
+(function (root) {
+  'use strict';
+
+  // Each site's page for one indicator (checked December 2026). urlscan.io gets a search rather than its own
+  // per-host page: "ip" and "domain" match any scan that contacted it, not only scans of it.
+  const SERVICES = [
+    { id: 'vt', name: 'VirusTotal', ip: (v) => 'https://www.virustotal.com/gui/ip-address/' + enc(v), domain: (v) => 'https://www.virustotal.com/gui/domain/' + enc(v) },
+    { id: 'abuseipdb', name: 'AbuseIPDB', ip: (v) => 'https://www.abuseipdb.com/check/' + enc(v) },
+    { id: 'urlscan', name: 'urlscan.io', ip: (v) => 'https://urlscan.io/search/#' + encodeURIComponent('ip:"' + v + '"'), domain: (v) => 'https://urlscan.io/search/#' + encodeURIComponent('domain:"' + v + '"') },
+    { id: 'shodan', name: 'Shodan', ip: (v) => 'https://www.shodan.io/host/' + enc(v) },
+  ];
+  const enc = (v) => encodeURIComponent(v).replace(/%3A/gi, ':');   // IPv6 keeps its colons, as the sites write it
+
+  // ---- addresses
+  function v4(s) {
+    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);
+    if (!m) return null;
+    const b = m.slice(1).map(Number);
+    return b.every((x, i) => x <= 255 && String(x) === m[i + 1]) ? b : null;
+  }
+  // 8 groups of 16 bits, or null. Takes "::" and a dotted IPv4 tail.
+  function v6(s) {
+    s = String(s).toLowerCase().replace(/%.*$/, '');
+    if (!/^[0-9a-f:.]+$/.test(s) || !s.includes(':') || (s.match(/::/g) || []).length > 1) return null;
+    const dot = s.lastIndexOf(':');
+    if (s.slice(dot + 1).includes('.')) {   // a dotted IPv4 tail becomes the last two groups
+      const b = v4(s.slice(dot + 1));
+      if (!b) return null;
+      s = s.slice(0, dot + 1) + ((b[0] << 8) | b[1]).toString(16) + ':' + ((b[2] << 8) | b[3]).toString(16);
+    }
+    const [a, z] = s.split('::');
+    const part = (x) => (x ? x.split(':') : []);
+    const head = part(a), back = part(z);
+    if ([...head, ...back].some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return null;
+    const fill = 8 - head.length - back.length;
+    if (z === undefined ? fill !== 0 : fill < 1) return null;
+    return [...head, ...Array(z === undefined ? 0 : fill).fill('0'), ...back].map((g) => parseInt(g, 16));
+  }
+
+  // Why an address gets no look-ups, or null for one that does: these only mean something inside a network.
+  function local(ip) {
+    let b = v4(ip);
+    const g = b ? null : v6(ip);
+    if (g && g.slice(0, 5).every((x) => !x) && g[5] === 0xffff) b = [g[6] >> 8, g[6] & 255, g[7] >> 8, g[7] & 255];   // ::ffff:a.b.c.d
+    if (b) {
+      const [a, c] = b;
+      if (a === 10 || (a === 172 && c >= 16 && c <= 31) || (a === 192 && c === 168)) return 'private';
+      if (a === 127) return 'loopback';
+      if (a === 169 && c === 254) return 'link-local';
+      if (a === 100 && c >= 64 && c <= 127) return 'carrier-grade NAT';
+      if (a >= 224 && a <= 239) return 'multicast';
+      if (a === 0 || a >= 240) return 'reserved';   // this network, and 240/4 with 255.255.255.255
+      return null;
+    }
+    if (!g) return 'not an address';
+    if (g.every((x) => !x)) return 'unspecified';
+    if (g.slice(0, 7).every((x) => !x) && g[7] === 1) return 'loopback';
+    if ((g[0] & 0xffc0) === 0xfe80) return 'link-local';
+    if ((g[0] & 0xfe00) === 0xfc00) return 'unique local';
+    if ((g[0] & 0xff00) === 0xff00) return 'multicast';
+    return null;
+  }
+
+  // ---- names: only a real-looking public hostname, never something only a local network resolves
+  const LOCAL_NAME = /(^|\.)(local|lan|home|internal|intranet|corp|localdomain|localhost|home\.arpa|in-addr\.arpa|ip6\.arpa|test|invalid|example)$/i;
+  function hostname(n) {
+    const s = String(n || '').toLowerCase().replace(/\.$/, '');
+    if (s.length > 253 || !s.includes('.') || v4(s) || v6(s) || LOCAL_NAME.test(s)) return null;
+    if (!s.split('.').every((l) => /^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?$/.test(l))) return null;
+    if (!/[a-z]/.test(s.slice(s.lastIndexOf('.') + 1))) return null;   // a top-level domain has letters
+    return s;
+  }
+
+  // Everything to offer for one host: its address (unless it's an inside one) and up to three of its names.
+  // Returns [{ value, kind: 'ip' | 'domain', links: [{ service, name, url }] }] and why the address has none.
+  function forHost(ip, names, max) {
+    const out = [];
+    const why = local(ip);
+    if (!why) out.push({ value: ip, kind: 'ip', links: SERVICES.filter((s) => s.ip).map((s) => ({ service: s.id, name: s.name, url: s.ip(ip) })) });
+    const seen = new Set();
+    for (const n of names || []) {
+      const h = hostname(n);
+      if (!h || seen.has(h)) continue;
+      seen.add(h);
+      out.push({ value: h, kind: 'domain', links: SERVICES.filter((s) => s.domain).map((s) => ({ service: s.id, name: s.name, url: s.domain(h) })) });
+      if (seen.size >= (max || 3)) break;
+    }
+    return { items: out, skipped: why && why !== 'not an address' ? why : null };
+  }
+
+  const api = { SERVICES, local, hostname, forHost, v6 };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.StrayflowLookup = api;
+})(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);
+
 </script>
 <script id="list-dyndns" type="text/plain">
 # 996 dynamic DNS and tunnel domains. Built by tools/make_dyndns.py, mostly from the MISP dynamic-dns warning list (CC0), version 20261206.
@@ -5751,6 +5862,7 @@ zzux.com
       .on('mouseenter', (e, d) => { S.hover = { type: 'node', key: d.id }; applyFocus(); showNodeTip(e, d); })
       .on('mousemove', moveTip)
       .on('mouseleave', () => { S.hover = null; applyFocus(); hideTip(); })
+      .on('contextmenu', (e, d) => { if (d.col !== 'v' && !d.other) openLookupMenu(e, d.key); })
       .on('click', (e, d) => {
         e.stopPropagation();
         if (d.other) { spreadPage(); return; }
@@ -6210,6 +6322,7 @@ zzux.com
       h += '<dt>Service</dt><dd>' + esc(nd.key === '443/udp' ? 'quic' : SERVICES[p] || 'unknown') + '</dd>';
     }
     h += '</dl>';
+    if (nd.col !== 'v' && !nd.other) h += lookupHTML(nd.key);
     h += '<div class="grid" style="margin-top:12px"><div class="stat"><div>Sent</div><b>' + fmtBytes(bc) + '</b></div><div class="stat"><div>Received</div><b>' + fmtBytes(bs) + '</b></div></div>';
     h += '<div class="acts">' + (nd.col !== 'v' && !nd.other ? '<button data-act="graph" data-v="' + esc(nd.key) + '" title="Everything this host talked to, as a graph">Host graph</button>' : '') +
       '<button data-act="include" data-f="' + field + '" data-v="' + esc(nd.key) + '">Show only this</button><button data-act="exclude" data-f="' + field + '" data-v="' + esc(nd.key) + '">Hide this</button></div>';
@@ -6266,6 +6379,7 @@ zzux.com
       '<dt>First seen</dt><dd>' + fmtStamp(new Date(c.first * 1000)) + '</dd>' +
       '<dt>Last seen</dt><dd>' + fmtStamp(new Date(c.last * 1000)) + '</dd>' +
       '<dt>Span</dt><dd>' + fmtDur(c.last - c.first) + '</dd></dl>';
+    h += lookupHTML(c.c, 'Source') + lookupHTML(c.s, 'Destination');
     const certs = Array.from(new Map(fl.filter((f) => f.cert).map((f) => [f.cert.sha256, f.cert])).values());
     const tlsv = Array.from(new Set(fl.map((f) => f.tlsv).filter(Boolean))).map((v) => TLS_NAME[v] || v.toString(16)).join(', ');
     if (certs.length || tlsv) {
@@ -6333,6 +6447,7 @@ zzux.com
     else if (act === 'hg-expand') { expandHost(a.dataset.v); refreshDetail(); }
     else if (act === 'hg-sankey') { closeHostGraph(true); addToken('ip:' + a.dataset.v); }
     else if (act === 'hunt') { const c = (HG.on ? HG.view : VIEW).convMap.get(a.dataset.k); if (c) openHunt([c], 'this conversation'); }
+    else if (act === 'copy-ind') copyText(a.dataset.v, 'Copied ' + a.dataset.v);
     else if (act === 'include' || act === 'exclude') addToken((act === 'exclude' ? '!' : '') + a.dataset.f + ':' + a.dataset.v);
     else if (act === 'include-conv' || act === 'exclude-conv') {
       const c = VIEW.convMap.get(a.dataset.k);
@@ -6736,6 +6851,7 @@ zzux.com
       .attr('class', (d) => 'hgn ' + nodeBand(d) + (d.id === HG.center ? ' center' : '') + (d.expanded ? ' open' : '') + (sel.type === 'hnode' && sel.key === d.id ? ' on' : ''))
       .classed('off', (d) => d.more ? !live.has(d.parent) : !live.has(d.id))
       .on('mouseenter', (e, d) => { tip.innerHTML = hgNodeTip(d); tip.classList.add('on'); placeTip(e); })
+      .on('contextmenu', (e, d) => { if (!d.more) openLookupMenu(e, d.id); })
       .on('mousemove', moveTip).on('mouseleave', hideTip)
       .on('click', (e, d) => {
         e.stopPropagation(); hideTip();
@@ -6784,6 +6900,7 @@ zzux.com
     if (top) h += '<div><span class="tag s ' + D.triage.get(convs[0].key).level + '" title="Its highest-scoring conversation">' + top + '</span>' + Array.from(tags).sort((a, b) => b[1] - a[1]).map(([id, n]) => '<span class="tag w">' + esc(id) + (n > 1 ? ' ×' + n : '') + '</span>').join('') + '</div>';
     else h += '<p class="note">Nothing this host did scores.</p>';
     if (isPrivate(ip) && D.macs[ip]) h += '<dl class="kv" style="margin-top:10px"><dt>MAC</dt><dd class="mono">' + esc(D.macs[ip]) + '</dd></dl>';
+    h += lookupHTML(ip);
     h += '<div class="acts">' + (ip !== HG.center ? '<button data-act="hg-center" data-v="' + esc(ip) + '">Put it in the middle</button>' : '') +
       (!nd.expanded && HG.nodes.has(ip) ? '<button data-act="hg-expand" data-v="' + esc(ip) + '">Show its connections</button>' : '') +
       '<button data-act="hg-sankey" data-v="' + esc(ip) + '">Show it in the Sankey</button></div>';
@@ -6804,6 +6921,40 @@ zzux.com
 
   hgSvg.on('click', () => { if (S.sel && S.sel.key !== HG.center) { S.sel = { type: 'hnode', key: HG.center }; refreshDetail(); drawHostGraph(); } });
   new ResizeObserver(() => { if (HG.on) { const b = $('#hg').getBoundingClientRect(); hgSvg.attr('width', b.width).attr('height', b.height); drawTimeline(hgTimelineView()); } }).observe($('#hgv'));
+  // ------------------------------------------------------------ look-up links
+  // Reputation pages for a host's address and names, as plain links. Nothing is looked up until a link is clicked,
+  // and the site isn't told which page sent you (rel="noreferrer"). Inside addresses get no address look-ups.
+  const linkHTML = (l) => '<a href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">' + esc(l.name) + '</a>';
+  const copyHTML = (v) => '<button data-act="copy-ind" data-v="' + esc(v) + '" title="Copy ' + esc(v) + ', to look it up yourself">Copy</button>';
+  function lookupHTML(ip, label) {
+    const r = StrayflowLookup.forHost(ip, D.names[ip]);
+    if (!r.items.length && !label) return r.skipped ? '<h3>Look up</h3><p class="note">Nothing to look up: ' + esc(ip) + ' is a ' + esc(r.skipped) + ' address, and no public name was seen for it.</p>' : '';
+    if (!r.items.length) return '';
+    return '<h3>Look up' + (label ? ' · ' + esc(label.toLowerCase()) : '') + '</h3>' +
+      r.items.map((i) => '<div class="lk"><span class="mono">' + esc(i.value) + '</span><span>' + i.links.map(linkHTML).join('') + copyHTML(i.value) + '</span></div>').join('') +
+      (r.skipped ? '<p class="note">No look-ups for the address itself: it is ' + esc(r.skipped) + '.</p>' : '') +
+      '<p class="note">Each opens the site in a new tab. Nothing is sent until you click.</p>';
+  }
+  const lookupMenu = $('#lookupMenu');
+  function openLookupMenu(e, ip) {
+    e.preventDefault(); e.stopPropagation();
+    hideTip();
+    const r = StrayflowLookup.forHost(ip, D.names[ip]);
+    lookupMenu.innerHTML = '<div class="lh">Look up</div>' + (r.items.length
+      ? r.items.map((i) => '<div class="lv mono">' + esc(i.value) + '</div>' + i.links.map(linkHTML).join('') + copyHTML(i.value)).join('')
+      : '<div class="lv">' + esc(ip) + ' is a ' + esc(r.skipped || 'local') + ' address, with no public name: nothing to look up.</div><div class="lv">' + copyHTML(ip) + '</div>');
+    lookupMenu.classList.add('on');
+    const w = lookupMenu.offsetWidth, h = lookupMenu.offsetHeight;
+    lookupMenu.style.left = Math.max(4, Math.min(e.clientX, window.innerWidth - w - 4)) + 'px';
+    lookupMenu.style.top = Math.max(4, Math.min(e.clientY, window.innerHeight - h - 4)) + 'px';
+  }
+  lookupMenu.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act=copy-ind]');
+    if (b) copyText(b.dataset.v, 'Copied ' + b.dataset.v);
+    lookupMenu.classList.remove('on');   // a link still opens: its own click isn't stopped
+  });
+  for (const ev of ['pointerdown', 'click', 'wheel', 'resize', 'blur']) window.addEventListener(ev, (e) => { if (!(e.target instanceof Node && lookupMenu.contains(e.target))) lookupMenu.classList.remove('on'); }, true);
+  lookupMenu.addEventListener('contextmenu', (e) => e.preventDefault());
 
   // ------------------------------------------------------------ export
   function convJSON(c) {
@@ -6993,6 +7144,7 @@ zzux.com
   document.addEventListener('keydown', (e) => {
     if (e.target === qEl || huntOv.classList.contains('on')) return;
     if (e.key === '/') { e.preventDefault(); qEl.focus(); }
+    if (e.key === 'Escape' && lookupMenu.classList.contains('on')) { lookupMenu.classList.remove('on'); return; }
     if (e.key === 'Escape' && HG.on) { if (S.sel && S.sel.key !== HG.center) { S.sel = { type: 'hnode', key: HG.center }; refreshDetail(); drawHostGraph(); } else closeHostGraph(); return; }
     if (e.key === 'Escape') { S.sel = null; applyFocus(); refreshDetail(); detail.classList.remove('open'); clearFocus(); }
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !HG.on && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
