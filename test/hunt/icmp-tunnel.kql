@@ -2,7 +2,7 @@
 // Seen: 192.168.50.18 -> 203.0.113.50 icmp, 1 session
 // Score 35 (low): icmp-tunnel +35
 // Capture: rules.pcap, 2026-12-13 03:00:10 UTC to 2026-12-13 03:02:07 UTC
-// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+// Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md).
 let dest_ip = "203.0.113.50";
 let lookback = 30d;
 DeviceNetworkEvents
@@ -17,7 +17,7 @@ DeviceNetworkEvents
 // Seen: 192.168.50.18 -> 203.0.113.50 icmp, 1 session
 // Score 35 (low): icmp-tunnel +35
 // Capture: rules.pcap, 2026-12-13 03:00:10 UTC to 2026-12-13 03:02:07 UTC
-// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+// Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md).
 // byte counts come from firewalls (CommonSecurityLog)
 let lookback = 30d;
 CommonSecurityLog

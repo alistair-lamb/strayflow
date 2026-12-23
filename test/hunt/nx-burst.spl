@@ -2,11 +2,11 @@
     Seen: 192.168.50.11 -> 192.168.50.1 53/udp, 15 sessions
     Score 30 (low): nx-burst +30
     Capture: rules.pcap, 2026-12-13 03:00:10 UTC to 2026-12-13 03:02:07 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 | tstats summariesonly=false count from datamodel=Network_Resolution.DNS
     where DNS.reply_code="NXDOMAIN" earliest=-30d latest=now
-    by _time span=1h DNS.src DNS.query DNS.record_type
-| rename "DNS.src" as src, "DNS.query" as query, "DNS.record_type" as qtype
+    by DNS.src DNS.query DNS.record_type _time span=1h
+| rename DNS.src as src, DNS.query as query, DNS.record_type as qtype
 | rex field=query "(?<domain>[^.]+\.[^.]+)\.?$"
 | stats dc(domain) as domains values(domain) as examples by _time src
 | where domains>=10

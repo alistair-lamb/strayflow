@@ -2,7 +2,7 @@
     Seen: 192.168.1.31 -> 192.168.1.250 56/tcp, 1 session
     Score 55 (medium): tool-port +20, port-scan +35
     Capture: crowded.pcap, 2026-12-13 03:00:00 UTC to 2026-12-13 03:50:51 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 | tstats summariesonly=false count min(_time) as first_seen max(_time) as last_seen from datamodel=Network_Traffic.All_Traffic
     where All_Traffic.dest_port=40056 earliest=-30d latest=now
     by All_Traffic.src_ip All_Traffic.dest_ip All_Traffic.dest_port
@@ -16,9 +16,9 @@
     Seen: 192.168.1.31 -> 192.168.1.250 56/tcp, 1 session
     Score 55 (medium): tool-port +20, port-scan +35
     Capture: crowded.pcap, 2026-12-13 03:00:00 UTC to 2026-12-13 03:50:51 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 | tstats summariesonly=false dc(All_Traffic.dest_port) as ports from datamodel=Network_Traffic.All_Traffic
     where All_Traffic.transport="tcp" earliest=-30d latest=now
-    by _time span=1h All_Traffic.src_ip All_Traffic.dest_ip
+    by All_Traffic.src_ip All_Traffic.dest_ip _time span=1h
 | where ports>=50
 | sort 0 - ports

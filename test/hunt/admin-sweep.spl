@@ -2,9 +2,9 @@
     Seen: 192.168.50.12 -> 192.168.50.100 445/tcp, 1 session
     Score 40 (medium): admin-sweep +40
     Capture: rules.pcap, 2026-12-13 03:00:10 UTC to 2026-12-13 03:02:07 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 | tstats summariesonly=false dc(All_Traffic.dest_ip) as hosts values(All_Traffic.dest_port) as ports from datamodel=Network_Traffic.All_Traffic
     where All_Traffic.transport="tcp" (All_Traffic.dest_port=22 OR All_Traffic.dest_port=23 OR All_Traffic.dest_port=135 OR All_Traffic.dest_port=139 OR All_Traffic.dest_port=445 OR All_Traffic.dest_port=3389 OR All_Traffic.dest_port=5900 OR All_Traffic.dest_port=5985 OR All_Traffic.dest_port=5986) earliest=-30d latest=now
-    by _time span=1h All_Traffic.src_ip
+    by All_Traffic.src_ip _time span=1h
 | where hosts>=8 AND (cidrmatch("10.0.0.0/8", 'All_Traffic.src_ip') OR cidrmatch("172.16.0.0/12", 'All_Traffic.src_ip') OR cidrmatch("192.168.0.0/16", 'All_Traffic.src_ip'))
 | sort 0 - hosts

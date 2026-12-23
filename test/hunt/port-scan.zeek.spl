@@ -2,10 +2,10 @@
     Seen: 192.168.1.31 -> 192.168.1.250 56/tcp, 1 session
     Score 55 (medium): tool-port +20, port-scan +35
     Capture: crowded.pcap, 2026-12-13 03:00:00 UTC to 2026-12-13 03:50:51 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 index=zeek sourcetype="bro:conn:json" id.resp_p=40056 earliest=-30d latest=now
 ``` Havoc team server uses 40056 by default. Attackers change it, and other software may use it too. ```
-| rename "id.orig_h" as src_ip, "id.resp_h" as dest_ip, "id.resp_p" as dest_port
+| rename id.orig_h as src_ip, id.resp_h as dest_ip, id.resp_p as dest_port
 | stats count min(_time) as first_seen max(_time) as last_seen by src_ip dest_ip dest_port
 | convert ctime(first_seen) ctime(last_seen)
 
@@ -15,10 +15,10 @@ index=zeek sourcetype="bro:conn:json" id.resp_p=40056 earliest=-30d latest=now
     Seen: 192.168.1.31 -> 192.168.1.250 56/tcp, 1 session
     Score 55 (medium): tool-port +20, port-scan +35
     Capture: crowded.pcap, 2026-12-13 03:00:00 UTC to 2026-12-13 03:50:51 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 index=zeek sourcetype="bro:conn:json" proto="tcp" earliest=-30d latest=now
-| rename "id.orig_h" as src_ip, "id.resp_h" as dest_ip, "id.resp_p" as dest_port
-| bin _time span=1h
+| rename id.orig_h as src_ip, id.resp_h as dest_ip, id.resp_p as dest_port
+| bin span=1h _time
 | stats dc(dest_port) as ports by _time src_ip dest_ip
 | where ports>=50
 | sort 0 - ports

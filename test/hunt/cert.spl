@@ -2,7 +2,7 @@
     Seen: 192.168.1.23 -> 203.0.113.200 443/tcp (secure-login.example), 21 sessions
     Score 45 (medium): self-signed +25, random-name +15
     Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 | tstats summariesonly=false count min(_time) as first_seen max(_time) as last_seen sum(All_Traffic.bytes_out) as bytes_out from datamodel=Network_Traffic.All_Traffic
     where All_Traffic.dest_ip="203.0.113.200" earliest=-30d latest=now
     by All_Traffic.src_ip All_Traffic.dest_ip All_Traffic.dest_port
@@ -21,7 +21,7 @@
     Seen: 192.168.1.23 -> 203.0.113.200 443/tcp (secure-login.example), 21 sessions
     Score 45 (medium): self-signed +25, random-name +15
     Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 ``` JA4 isn't in the CIM Certificates model. With Zeek ssl logs, use the spl-zeek queries; strayflow saw t13d1516h2_8daaf6152771_e5627efa2ab1. ```
 | tstats summariesonly=false count values(All_Certificates.SSL.ssl_subject) as subject values(All_Certificates.SSL.ssl_issuer) as issuer from datamodel=Certificates.All_Certificates
     where (All_Certificates.SSL.ssl_hash="9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" OR All_Certificates.SSL.ssl_hash="a94a8fe5ccb19ba61c4c0873d391e987982fbbd3") earliest=-30d latest=now
@@ -30,8 +30,8 @@
 ``` the broader rule: self-signed certificates, or ones issued under 3 days before use (run on its own) ```
 | tstats summariesonly=false count from datamodel=Certificates.All_Certificates
     where earliest=-30d latest=now
-    by _time span=1h All_Certificates.dest All_Certificates.SSL.ssl_subject All_Certificates.SSL.ssl_issuer All_Certificates.SSL.ssl_start_time
-| rename "All_Certificates.SSL.ssl_subject" as subject, "All_Certificates.SSL.ssl_issuer" as issuer, "All_Certificates.SSL.ssl_start_time" as start
+    by All_Certificates.dest All_Certificates.SSL.ssl_subject All_Certificates.SSL.ssl_issuer All_Certificates.SSL.ssl_start_time _time span=1h
+| rename All_Certificates.SSL.ssl_subject as subject, All_Certificates.SSL.ssl_issuer as issuer, All_Certificates.SSL.ssl_start_time as start
 ``` ssl_start_time's format depends on the add-on; adjust the strptime pattern if age comes out empty ```
 | eval age_days=round((_time-strptime(start, "%Y-%m-%dT%H:%M:%S"))/86400,1)
 | where subject=issuer OR (age_days>=0 AND age_days<3)

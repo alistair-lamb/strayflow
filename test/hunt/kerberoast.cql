@@ -3,7 +3,7 @@
 // Score 45 (medium): kerberoast +45
 // Capture: rules.pcap, 2026-12-13 03:00:10 UTC to 2026-12-13 03:02:07 UTC
 // What scored (kerberoast) is read from SMB, RPC, Kerberos or LDAP contents, which SIEM sources rarely keep. This hunts the two machines instead.
-// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+// Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md).
 // time range: set the picker to 30d
 #event_simpleName=NetworkConnectIP4
 | RemoteAddressIP4="192.168.50.2"

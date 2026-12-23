@@ -135,7 +135,7 @@
     ].map(clean);
   }
   function header(lang, k, pattern, extra) {
-    const lines = ['strayflow hunt: ' + TITLES[pattern], ...summary(k), ...(extra || []), 'Change the values at the top to suit. Field names vary: rename with role=name (see the README).'];
+    const lines = ['strayflow hunt: ' + TITLES[pattern], ...summary(k), ...(extra || []), 'Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md).'];
     if (lang === 'spl' || lang === 'spl-zeek') return '``` ' + lines.map((l) => l.replace(/`/g, "'")).join('\n    ') + ' ```\n';
     return lines.map((l) => '// ' + l).join('\n') + '\n';
   }
@@ -146,6 +146,12 @@
     if (!p) return null;
     const steady = k.periodic ? k.periodic.steady : true;
     return { med: Math.round(p.med * 10) / 10, tol: steady ? 0.1 : 0.6, min: steady ? 5 : 8, inside: !k.periodic && !!k.beat };
+  }
+
+  // SPL: quotes only where a name needs them, and no renames that change nothing (one stays if that's all there is)
+  function rename(pairs) {
+    const differ = pairs.filter(([from, to]) => from !== to);
+    return '| rename ' + (differ.length ? differ : pairs.slice(0, 1)).map(([from, to]) => (/^[\w.]+$/.test(from) ? from : '"' + from + '"') + ' as ' + to).join(', ');
   }
 
   // ------------------------------------------------------------------------------------------------ SPL, CIM
@@ -168,10 +174,10 @@
       case 'beacon': {
         const iv = interval(k);
         return (iv.inside ? note('spl', 'strayflow saw this rhythm inside one long connection. Connection logs only show it if they log each check-in, so this looks for separate connections.') : '') +
-          '| tstats summariesonly=false count ' + tsT + '\n    where ' + F.dest_ip + '=' + q(k.server) + ' ' + time + '\n    by _time span=1s ' + F.src_ip + ' ' + F.dest_ip + ' ' + F.dest_port + '\n' +
+          '| tstats summariesonly=false count ' + tsT + '\n    where ' + F.dest_ip + '=' + q(k.server) + ' ' + time + '\n    by ' + F.src_ip + ' ' + F.dest_ip + ' ' + F.dest_port + ' _time span=1s\n' +
           '| eval interval=' + iv.med + ', tolerance=' + iv.tol + ', min_connections=' + iv.min + '\n' +
-          '| rename "' + F.src_ip + '" as src_ip, "' + F.dest_ip + '" as dest_ip, "' + F.dest_port + '" as dest_port\n' +
-          '| sort 0 src_ip dest_ip _time\n| streamstats current=f last(_time) as previous by src_ip dest_ip\n| eval gap=_time-previous\n| where isnotnull(gap)\n' +
+          rename([[F.src_ip, 'src_ip'], [F.dest_ip, 'dest_ip'], [F.dest_port, 'dest_port']]) + '\n' +
+          '| sort 0 src_ip, dest_ip, _time\n| streamstats current=f last(_time) as previous by src_ip dest_ip\n| eval gap=_time-previous\n| where isnotnull(gap)\n' +
           '| stats count as gaps median(gap) as median_gap stdev(gap) as stdev_gap values(interval) as interval values(tolerance) as tolerance values(min_connections) as min_connections by src_ip dest_ip dest_port\n' +
           '| eval connections=gaps+1, jitter=round(stdev_gap/median_gap,3)\n' +
           '| where connections>=min_connections AND median_gap>=interval*(1-tolerance) AND median_gap<=interval*(1+tolerance)\n| sort 0 jitter';
@@ -187,7 +193,7 @@
         if (old && old.browser) rules.push('(browser="' + old.browser.name + '" AND version<=' + old.browser.v + ')');
         s += note('spl', 'the broader rule: ' + [ids.has('no-ua') && 'no user agent', 'a scripting tool', old && 'an old ' + old.browser.name].filter(Boolean).join(', ') + ' (run on its own)') +
           '| tstats summariesonly=false count values(' + F.url + ') as urls from datamodel=Web.Web\n    where ' + time + '\n    by ' + F.web_src + ' ' + F.web_dest + ' ' + F.user_agent + '\n' +
-          '| rename "' + F.user_agent + '" as ua\n| fillnull value="" ua\n' +
+          rename([[F.user_agent, 'ua']]) + '\n| fillnull value="" ua\n' +
           (old ? '| rex field=ua "(?<browser>Chrome|Firefox)/(?<version>\\d+)\\."\n| eval version=tonumber(version)\n' : '') +
           '| where ' + rules.join(' OR ') + '\n| sort 0 - count';
         return s;
@@ -200,8 +206,8 @@
             '    where (' + F.cert_hash + '=' + q(c.sha256) + (c.sha1 ? ' OR ' + F.cert_hash + '=' + q(c.sha1) : '') + ') ' + time + '\n    by ' + F.cert_src + ' ' + F.cert_dest + '\n\n';
         }
         s += note('spl', 'the broader rule: self-signed certificates, or ones issued under 3 days before use (run on its own)') +
-          '| tstats summariesonly=false count from datamodel=Certificates.All_Certificates\n    where ' + time + '\n    by _time span=1h ' + F.cert_dest + ' ' + F.cert_subject + ' ' + F.cert_issuer + ' ' + F.cert_start + '\n' +
-          '| rename "' + F.cert_subject + '" as subject, "' + F.cert_issuer + '" as issuer, "' + F.cert_start + '" as start\n' +
+          '| tstats summariesonly=false count from datamodel=Certificates.All_Certificates\n    where ' + time + '\n    by ' + F.cert_dest + ' ' + F.cert_subject + ' ' + F.cert_issuer + ' ' + F.cert_start + ' _time span=1h\n' +
+          rename([[F.cert_subject, 'subject'], [F.cert_issuer, 'issuer'], [F.cert_start, 'start']]) + '\n' +
           '``` ssl_start_time\'s format depends on the add-on; adjust the strptime pattern if age comes out empty ```\n' +
           '| eval age_days=round((_time-strptime(start, "%Y-%m-%dT%H:%M:%S"))/86400,1)\n| where subject=issuer OR (age_days>=0 AND age_days<3)';
         return s;
@@ -212,17 +218,17 @@
           note('spl', t.tool + ' uses ' + t.port + ' by default. Attackers change it, and other software may use it too.').trimEnd() + '\n| convert ctime(first_seen) ctime(last_seen)\n| sort 0 - count';
       }
       case 'port-scan':
-        return '| tstats summariesonly=false dc(' + F.dest_port + ') as ports ' + tsT + '\n    where ' + F.transport + '="tcp" ' + time + '\n    by _time span=1h ' + F.src_ip + ' ' + F.dest_ip + '\n| where ports>=' + L.SCAN_PORTS + '\n| sort 0 - ports';
+        return '| tstats summariesonly=false dc(' + F.dest_port + ') as ports ' + tsT + '\n    where ' + F.transport + '="tcp" ' + time + '\n    by ' + F.src_ip + ' ' + F.dest_ip + ' _time span=1h\n| where ports>=' + L.SCAN_PORTS + '\n| sort 0 - ports';
       case 'admin-sweep':
         return '| tstats summariesonly=false dc(' + F.dest_ip + ') as hosts values(' + F.dest_port + ') as ports ' + tsT + '\n    where ' + F.transport + '="tcp" (' + ADMIN.map((p) => F.dest_port + '=' + p).join(' OR ') + ') ' + time + '\n' +
-          '    by _time span=1h ' + F.src_ip + '\n| where hosts>=' + L.SWEEP_HOSTS + ' AND (' + PRIVATE_CIDRS.map((c) => 'cidrmatch("' + c + '", \'' + F.src_ip + '\')').join(' OR ') + ')\n| sort 0 - hosts';
+          '    by ' + F.src_ip + ' _time span=1h\n| where hosts>=' + L.SWEEP_HOSTS + ' AND (' + PRIVATE_CIDRS.map((c) => 'cidrmatch("' + c + '", \'' + F.src_ip + '\')').join(' OR ') + ')\n| sort 0 - hosts';
       case 'dns-tunnel':
       case 'nx-burst': {
         const t = k.tags.find((x) => x.id === pattern);
         const nx = pattern === 'nx-burst';
         return (t && t.domain ? note('spl', 'strayflow saw it under ' + t.domain) : '') +
-          '| tstats summariesonly=false count from datamodel=Network_Resolution.DNS\n    where ' + (nx ? F.dns_rcode + '="NXDOMAIN" ' : '') + time + '\n    by _time span=1h ' + F.dns_src + ' ' + F.dns_query + ' ' + F.dns_qtype + '\n' +
-          '| rename "' + F.dns_src + '" as src, "' + F.dns_query + '" as query, "' + F.dns_qtype + '" as qtype\n' +
+          '| tstats summariesonly=false count from datamodel=Network_Resolution.DNS\n    where ' + (nx ? F.dns_rcode + '="NXDOMAIN" ' : '') + time + '\n    by ' + F.dns_src + ' ' + F.dns_query + ' ' + F.dns_qtype + ' _time span=1h\n' +
+          rename([[F.dns_src, 'src'], [F.dns_query, 'query'], [F.dns_qtype, 'qtype']]) + '\n' +
           '| rex field=query "(?<domain>[^.]+\\.[^.]+)\\.?$"\n' +
           (nx ? '| stats dc(domain) as domains values(domain) as examples by _time src\n| where domains>=' + L.NX_DOMAINS + '\n| sort 0 - domains'
             : '| eval sub_len=len(query)-len(domain)-1, carrier=if(qtype="TXT" OR qtype="NULL" OR qtype="CNAME" OR qtype="MX",1,0)\n' +
@@ -230,13 +236,13 @@
               '| where (names>=' + L.TUNNEL_NAMES + ' AND median_len>=' + L.TUNNEL_LABEL + ') OR (names>=' + L.TUNNEL_TXT + ' AND carriers/lookups>=0.5)\n| sort 0 - names');
       }
       case 'brute-force':
-        return '| tstats summariesonly=false count ' + tsT + '\n    where ' + F.dest_port + '=' + k.port + ' ' + F.duration + '<10 ' + time + '\n    by _time span=1h ' + F.src_ip + ' ' + F.dest_ip + ' ' + F.dest_port + '\n' +
+        return '| tstats summariesonly=false count ' + tsT + '\n    where ' + F.dest_port + '=' + k.port + ' ' + F.duration + '<10 ' + time + '\n    by ' + F.src_ip + ' ' + F.dest_ip + ' ' + F.dest_port + ' _time span=1h\n' +
           '| where count>=' + L.GUESSES + '\n| sort 0 - count';
       case 'upload':
         return '| tstats summariesonly=false sum(' + F.bytes_out + ') as sent sum(' + F.bytes_in + ') as received ' + tsT + '\n    where ' + F.dest_ip + '=' + q(k.server) + ' ' + time + '\n    by ' + F.src_ip + ' ' + F.dest_ip + '\n' +
           '| where sent>=1000000 AND sent>3*received\n| sort 0 - sent';
       case 'icmp-tunnel':
-        return '| tstats summariesonly=false count sum(' + F.bytes_out + ') as sent ' + tsT + '\n    where ' + F.transport + '="icmp" ' + time + '\n    by _time span=1h ' + F.src_ip + ' ' + F.dest_ip + '\n' +
+        return '| tstats summariesonly=false count sum(' + F.bytes_out + ') as sent ' + tsT + '\n    where ' + F.transport + '="icmp" ' + time + '\n    by ' + F.src_ip + ' ' + F.dest_ip + ' _time span=1h\n' +
           '| eval avg_size=round(sent/count)\n| where count>=' + L.ECHOES + ' AND (avg_size>200 OR sent>50000)\n| sort 0 - sent';
     }
     return '';
@@ -246,7 +252,7 @@
   function splZeek(k, pattern, F, o) {
     const time = 'earliest=' + o.lookback + ' latest=now';
     const conn = (cond) => F.conn + ' ' + cond + ' ' + time;
-    const ren = '| rename "' + F.src_ip + '" as src_ip, "' + F.dest_ip + '" as dest_ip, "' + F.dest_port + '" as dest_port';
+    const ren = rename([[F.src_ip, 'src_ip'], [F.dest_ip, 'dest_ip'], [F.dest_port, 'dest_port']]);
     switch (pattern) {
       case 'ioc': {
         let s = conn(F.dest_ip + '=' + q(k.server)) + '\n' + ren + '\n| stats count min(_time) as first_seen max(_time) as last_seen sum(' + F.bytes_out + ') as bytes_out by src_ip dest_ip dest_port\n| convert ctime(first_seen) ctime(last_seen)\n| sort 0 - count';
@@ -262,7 +268,7 @@
         const iv = interval(k);
         return (iv.inside ? note('spl', 'strayflow saw this rhythm inside one long connection, which conn.log records as one line. This looks for separate connections.') : '') +
           conn(F.dest_ip + '=' + q(k.server)) + '\n| eval interval=' + iv.med + ', tolerance=' + iv.tol + ', min_connections=' + iv.min + '\n' + ren + '\n' +
-          '| sort 0 src_ip dest_ip _time\n| streamstats current=f last(_time) as previous by src_ip dest_ip\n| eval gap=_time-previous\n| where isnotnull(gap)\n' +
+          '| sort 0 src_ip, dest_ip, _time\n| streamstats current=f last(_time) as previous by src_ip dest_ip\n| eval gap=_time-previous\n| where isnotnull(gap)\n' +
           '| stats count as gaps median(gap) as median_gap stdev(gap) as stdev_gap values(interval) as interval values(tolerance) as tolerance values(min_connections) as min_connections by src_ip dest_ip dest_port\n' +
           '| eval connections=gaps+1, jitter=round(stdev_gap/median_gap,3)\n| where connections>=min_connections AND median_gap>=interval*(1-tolerance) AND median_gap<=interval*(1+tolerance)\n| sort 0 jitter';
       }
@@ -294,26 +300,26 @@
           '\n| stats count min(_time) as first_seen max(_time) as last_seen by src_ip dest_ip dest_port\n| convert ctime(first_seen) ctime(last_seen)';
       }
       case 'port-scan':
-        return conn(F.transport + '="tcp"') + '\n' + ren + '\n| bin _time span=1h\n| stats dc(dest_port) as ports by _time src_ip dest_ip\n| where ports>=' + L.SCAN_PORTS + '\n| sort 0 - ports';
+        return conn(F.transport + '="tcp"') + '\n' + ren + '\n| bin span=1h _time\n| stats dc(dest_port) as ports by _time src_ip dest_ip\n| where ports>=' + L.SCAN_PORTS + '\n| sort 0 - ports';
       case 'admin-sweep':
         return conn(F.transport + '="tcp" (' + ADMIN.map((p) => F.dest_port + '=' + p).join(' OR ') + ')') + '\n' + ren + '\n| where ' + PRIVATE_CIDRS.map((c) => 'cidrmatch("' + c + '", dest_ip)').join(' OR ') +
-          '\n| bin _time span=1h\n| stats dc(dest_ip) as hosts values(dest_port) as ports by _time src_ip\n| where hosts>=' + L.SWEEP_HOSTS + '\n| sort 0 - hosts';
+          '\n| bin span=1h _time\n| stats dc(dest_ip) as hosts values(dest_port) as ports by _time src_ip\n| where hosts>=' + L.SWEEP_HOSTS + '\n| sort 0 - hosts';
       case 'dns-tunnel':
       case 'nx-burst': {
         const t = k.tags.find((x) => x.id === pattern), nx = pattern === 'nx-burst';
         return (t && t.domain ? note('spl', 'strayflow saw it under ' + t.domain) : '') + F.dns + ' ' + (nx ? F.dns_rcode + '="NXDOMAIN" ' : '') + time + '\n' +
-          '| rename "' + F.src_ip + '" as src, "' + F.dns_query + '" as query, "' + F.dns_qtype + '" as qtype\n| rex field=query "(?<domain>[^.]+\\.[^.]+)\\.?$"\n' +
-          (nx ? '| bin _time span=1h\n| stats dc(domain) as domains values(domain) as examples by _time src\n| where domains>=' + L.NX_DOMAINS + '\n| sort 0 - domains'
+          rename([[F.src_ip, 'src'], [F.dns_query, 'query'], [F.dns_qtype, 'qtype']]) + '\n| rex field=query "(?<domain>[^.]+\\.[^.]+)\\.?$"\n' +
+          (nx ? '| bin span=1h _time\n| stats dc(domain) as domains values(domain) as examples by _time src\n| where domains>=' + L.NX_DOMAINS + '\n| sort 0 - domains'
             : '| eval sub_len=len(query)-len(domain)-1, carrier=if(qtype="TXT" OR qtype="NULL" OR qtype="CNAME" OR qtype="MX",1,0)\n' +
               '| stats dc(query) as names median(sub_len) as median_len count as lookups sum(carrier) as carriers by src domain\n' +
               '| where (names>=' + L.TUNNEL_NAMES + ' AND median_len>=' + L.TUNNEL_LABEL + ') OR (names>=' + L.TUNNEL_TXT + ' AND carriers/lookups>=0.5)\n| sort 0 - names');
       }
       case 'brute-force':
-        return conn(F.dest_port + '=' + k.port + ' ' + F.duration + '<10') + '\n' + ren + '\n| bin _time span=1h\n| stats count by _time src_ip dest_ip dest_port\n| where count>=' + L.GUESSES + '\n| sort 0 - count';
+        return conn(F.dest_port + '=' + k.port + ' ' + F.duration + '<10') + '\n' + ren + '\n| bin span=1h _time\n| stats count by _time src_ip dest_ip dest_port\n| where count>=' + L.GUESSES + '\n| sort 0 - count';
       case 'upload':
         return conn(F.dest_ip + '=' + q(k.server)) + '\n' + ren + '\n| stats sum(' + F.bytes_out + ') as sent sum(' + F.bytes_in + ') as received by src_ip dest_ip\n| where sent>=1000000 AND sent>3*received\n| sort 0 - sent';
       case 'icmp-tunnel':
-        return conn(F.transport + '="icmp"') + '\n' + ren + '\n| bin _time span=1h\n| stats count sum(' + F.bytes_out + ') as sent by _time src_ip dest_ip\n| eval avg_size=round(sent/count)\n| where count>=' + L.ECHOES + ' AND (avg_size>200 OR sent>50000)\n| sort 0 - sent';
+        return conn(F.transport + '="icmp"') + '\n' + ren + '\n| bin span=1h _time\n| stats count sum(' + F.bytes_out + ') as sent by _time src_ip dest_ip\n| eval avg_size=round(sent/count)\n| where count>=' + L.ECHOES + ' AND (avg_size>200 OR sent>50000)\n| sort 0 - sent';
     }
     return '';
   }
