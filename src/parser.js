@@ -336,6 +336,16 @@
     return out.replace(/[\s\0]+$/, '').toLowerCase() || null;
   }
 
+  // Zoom's media, as sent to and from its servers: an 8-byte header (type 5, direction in the last byte), then a header
+  // whose first byte says what it carries, then plain RTP. The port alone proves nothing, so all three have to fit.
+  // Layout: Michel et al., "Enabling Passive Measurement of Zoom Performance in Production Networks" (IMC 2022).
+  function zoomMedia(b, p, end, toServer) {
+    if (end - p < 40 || b[p] !== 5 || b[p + 7] !== (toServer ? 0 : 4)) return false;
+    const kind = b[p + 8], m = p + 8;
+    const rtp = kind === 15 ? m + 19 : kind === 16 ? m + (b[m + 20] === 2 ? 24 : 20) : kind === 13 && b[m + 7] === 0x1e ? m + 27 : 0;
+    return rtp > 0 && rtp + 12 <= end && b[rtp] >> 6 === 2;
+  }
+
   function parseDNS(b, o, end) {
     if (end - o < 12) return null;
     const flags = (b[o + 2] << 8) | b[o + 3];
@@ -451,7 +461,7 @@
         c: clientIsSrc ? src : dst, cp: clientIsSrc ? sport : dport,
         s: clientIsSrc ? dst : src, sp: clientIsSrc ? dport : sport,
         first: ts, last: ts, pc: 0, ps: 0, bc: 0, bs: 0,
-        syn: false, fin: false, rst: false, synack: false, peek: 0, stun: false,
+        syn: false, fin: false, rst: false, synack: false, peek: 0, stun: false, zoom: false,
         sni: null, alpn: null, dnsBig: 0, dcom: null, dsa: null, dpapiKey: false, krbRep: null, rbuf: null, smb: null, rpc: null, rpcCtx: null, krb: null, answered: null, kbuf: null, tls: null, ja4: null, tlsv: null, cert: null, http: null, dns: null, icmp: null, l2: frameEth, mcast: false, hello: null, early: null, quic: null, binUp: -1, binDown: -1, isn: -1, sisn: -1, server: null, opens: null, beats: null, up: 0, down: 0, login: null, user: false, start: proto !== 6 && !(proto === 17 && (sport === 443 || dport === 443)),
       };
       idx = flows.length;
@@ -682,6 +692,7 @@
         // STUN, which video calls use to find a path: its magic cookie sits at byte 4 of every message
         if (proto === 17 && !f.stun && f.bc < 20000 && payEnd - pay >= 20 && b[pay] < 2 &&
           b[pay + 4] === 0x21 && b[pay + 5] === 0x12 && b[pay + 6] === 0xa4 && b[pay + 7] === 0x42) f.stun = true;
+        if (proto === 17 && !f.zoom && f.sp >= 8801 && f.sp <= 8810 && zoomMedia(b, pay, payEnd, c2s)) f.zoom = true;
         if (proto === 17 && (f.sp === 53 || f.cp === 53 || f.sp === 5353)) {
           const d = parseDNS(b, pay, payEnd);
           if (d) {
