@@ -45,7 +45,7 @@ For beacons, a simulated 60-second timer is caught every time at ±30% jitter an
 
 ![strayflow on an AsyncRAT capture](demo-asyncrat.gif)
 
-Nothing here can be read: the C2 runs over TLS. It still scores 100, because of everything around the encryption. The server is a dynamic DNS name on port 4782 (the default of a sister tool, Quasar), the client never says which site it wants, and the certificate vouches for itself and is valid until the year 9999.
+Nothing here can be read: the C2 runs over TLS. It still scores 100, because of everything around the encryption. The server is a dynamic DNS name on port 4782 (the default port of another RAT, Quasar), the client never says which site it wants, and the certificate vouches for itself and is valid until the year 9999.
 
 *Capture credit:* [corelight/zeek-asyncrat-detector](https://github.com/corelight/zeek-asyncrat-detector), from [ANY.RUN](https://app.any.run/tasks/9596cf60-0da6-47a7-a375-1f25ae32d843/). The capture isn't redistributed here.
 
