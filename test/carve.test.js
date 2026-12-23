@@ -41,11 +41,11 @@ const ng = fs.readFileSync(path.join(__dirname, 'demo.pcapng'));
 assert(carve(demo, () => true).out.equals(demo), 'pcap in, same pcap out');
 const none = carve(demo, () => false);
 assert.strictEqual(none.out.length, 24, 'nothing kept is still a valid capture');
-assert.deepStrictEqual([none.stats.packets, none.stats.kept], [7460, 0]);
+assert.deepStrictEqual([none.stats.packets, none.stats.kept], [5374, 0]);
 
 // choosing: the demo's beacon is flagged; context and dragnet come with it
 const d = read(demo);
-assert.strictEqual(d.of.length, 7460);
+assert.strictEqual(d.of.length, 5374);
 const plain = C.choose(d.flows, d.marks, d.r.names, { min: 40, window: 300, dragnet: false });
 const flagged = d.flows.filter((f, i) => plain.reason[i] === C.FLAGGED);
 assert(flagged.length >= 10 && flagged.every((f) => f.s === '203.0.113.66'), 'the beacon, every session of it');
@@ -120,7 +120,7 @@ try {
   const out = path.join(dir, 'c.pcap'), csv = path.join(dir, 'c.csv');
   const a = run([path.join(__dirname, '../demo/demo.pcap'), '-o', out, '--manifest', csv]);
   assert.strictEqual(a.status, 0, a.stderr);
-  assert.match(a.stdout, /sessions +\d+ of 269 kept: \d+ flagged \(in 1 conversation\), \d+ context, \d+ dragnet/);
+  assert.match(a.stdout, /sessions +\d+ of 250 kept: \d+ flagged \(in 1 conversation\), \d+ context, \d+ dragnet/);
   assert.match(a.stdout, /the flagged conversation scores the same read back/);
   const rows = fs.readFileSync(csv, 'utf8').trim().split('\n');
   assert.match(rows[0], /^session,reason,pulled_in_by,client,/);

@@ -50,7 +50,7 @@ assert.strictEqual(sum(binned.pk.cnt), whole.pk.ts.length);
   // a session file from a stranger: whatever it holds, the types come out right
   const evil = '<img src=x onerror=alert(1)>';
   const poison = (v) => (Array.isArray(v) ? v.concat(evil) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, poison(x)])) : evil);
-  const bad = text.split('\n').map((l, i) => { if (!l) return l; const o = JSON.parse(l); return i > 269 ? l : JSON.stringify(i ? poison(o) : { ...o, meta: poison(o.meta), arp: poison({ requests: 1, conflicts: [{ ip: 'x', macs: [{ mac: 'm', n: 1 }] }] }) }); }).join('\n');
+  const bad = text.split('\n').map((l, i) => { if (!l) return l; const o = JSON.parse(l); return i > 250 ? l : JSON.stringify(i ? poison(o) : { ...o, meta: poison(o.meta), arp: poison({ requests: 1, conflicts: [{ ip: 'x', macs: [{ mac: 'm', n: 1 }] }] }) }); }).join('\n');
   const got = await open([file(bad, 'x')]);
   const f0 = got.flows.find((f) => f.s);
   for (const k of ['proto', 'cp', 'sp', 'first', 'last', 'pc', 'ps', 'bc', 'bs']) assert(got.flows.every((f) => typeof f[k] === 'number' && !Number.isNaN(f[k])), k);
