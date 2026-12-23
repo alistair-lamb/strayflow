@@ -2,9 +2,9 @@
     Seen: 192.168.1.31 -> 203.0.113.22 22/tcp, 240 sessions
     Score 35 (low): brute-force +35
     Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 index=zeek sourcetype="bro:conn:json" id.resp_h="203.0.113.22" earliest=-30d latest=now
-| rename "id.orig_h" as src_ip, "id.resp_h" as dest_ip, "id.resp_p" as dest_port
+| rename id.orig_h as src_ip, id.resp_h as dest_ip, id.resp_p as dest_port
 | stats count min(_time) as first_seen max(_time) as last_seen sum(orig_bytes) as bytes_out by src_ip dest_ip dest_port
 | convert ctime(first_seen) ctime(last_seen)
 | sort 0 - count
@@ -15,10 +15,10 @@ index=zeek sourcetype="bro:conn:json" id.resp_h="203.0.113.22" earliest=-30d lat
     Seen: 192.168.1.31 -> 203.0.113.22 22/tcp, 240 sessions
     Score 35 (low): brute-force +35
     Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 index=zeek sourcetype="bro:conn:json" id.resp_p=22 duration<10 earliest=-30d latest=now
-| rename "id.orig_h" as src_ip, "id.resp_h" as dest_ip, "id.resp_p" as dest_port
-| bin _time span=1h
+| rename id.orig_h as src_ip, id.resp_h as dest_ip, id.resp_p as dest_port
+| bin span=1h _time
 | stats count by _time src_ip dest_ip dest_port
 | where count>=20
 | sort 0 - count

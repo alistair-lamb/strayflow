@@ -2,7 +2,7 @@
     Seen: 192.168.1.23 -> 203.0.113.66 8443/tcp, 21 sessions, about every 58 s
     Score 100 (high): periodic +20, no-dns +35, no-sni +20, upload +15, same-size +10
     Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 | tstats summariesonly=false count min(_time) as first_seen max(_time) as last_seen sum(All_Traffic.bytes_out) as bytes_out from datamodel=Network_Traffic.All_Traffic
     where All_Traffic.dest_ip="203.0.113.66" earliest=-30d latest=now
     by All_Traffic.src_ip All_Traffic.dest_ip All_Traffic.dest_port
@@ -15,13 +15,13 @@
     Seen: 192.168.1.23 -> 203.0.113.66 8443/tcp, 21 sessions, about every 58 s
     Score 100 (high): periodic +20, no-dns +35, no-sni +20, upload +15, same-size +10
     Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 | tstats summariesonly=false count from datamodel=Network_Traffic.All_Traffic
     where All_Traffic.dest_ip="203.0.113.66" earliest=-30d latest=now
-    by _time span=1s All_Traffic.src_ip All_Traffic.dest_ip All_Traffic.dest_port
+    by All_Traffic.src_ip All_Traffic.dest_ip All_Traffic.dest_port _time span=1s
 | eval interval=58.5, tolerance=0.1, min_connections=5
-| rename "All_Traffic.src_ip" as src_ip, "All_Traffic.dest_ip" as dest_ip, "All_Traffic.dest_port" as dest_port
-| sort 0 src_ip dest_ip _time
+| rename All_Traffic.src_ip as src_ip, All_Traffic.dest_ip as dest_ip, All_Traffic.dest_port as dest_port
+| sort 0 src_ip, dest_ip, _time
 | streamstats current=f last(_time) as previous by src_ip dest_ip
 | eval gap=_time-previous
 | where isnotnull(gap)
@@ -36,13 +36,13 @@
     Seen: 192.168.1.23 -> 203.0.113.66 8443/tcp, 21 sessions, about every 58 s
     Score 100 (high): periodic +20, no-dns +35, no-sni +20, upload +15, same-size +10
     Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 ``` JA4 isn't in the CIM Certificates model. With Zeek ssl logs, use the spl-zeek queries; strayflow saw t13i050200_e133e205ac38_b0ac53b37fa7. ```
 ``` the broader rule: self-signed certificates, or ones issued under 3 days before use (run on its own) ```
 | tstats summariesonly=false count from datamodel=Certificates.All_Certificates
     where earliest=-30d latest=now
-    by _time span=1h All_Certificates.dest All_Certificates.SSL.ssl_subject All_Certificates.SSL.ssl_issuer All_Certificates.SSL.ssl_start_time
-| rename "All_Certificates.SSL.ssl_subject" as subject, "All_Certificates.SSL.ssl_issuer" as issuer, "All_Certificates.SSL.ssl_start_time" as start
+    by All_Certificates.dest All_Certificates.SSL.ssl_subject All_Certificates.SSL.ssl_issuer All_Certificates.SSL.ssl_start_time _time span=1h
+| rename All_Certificates.SSL.ssl_subject as subject, All_Certificates.SSL.ssl_issuer as issuer, All_Certificates.SSL.ssl_start_time as start
 ``` ssl_start_time's format depends on the add-on; adjust the strptime pattern if age comes out empty ```
 | eval age_days=round((_time-strptime(start, "%Y-%m-%dT%H:%M:%S"))/86400,1)
 | where subject=issuer OR (age_days>=0 AND age_days<3)
@@ -53,7 +53,7 @@
     Seen: 192.168.1.23 -> 203.0.113.66 8443/tcp, 21 sessions, about every 58 s
     Score 100 (high): periodic +20, no-dns +35, no-sni +20, upload +15, same-size +10
     Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 | tstats summariesonly=false sum(All_Traffic.bytes_out) as sent sum(All_Traffic.bytes_in) as received from datamodel=Network_Traffic.All_Traffic
     where All_Traffic.dest_ip="203.0.113.66" earliest=-30d latest=now
     by All_Traffic.src_ip All_Traffic.dest_ip

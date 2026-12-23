@@ -60,7 +60,7 @@ with sync_playwright() as p:
     page.on("pageerror", lambda e: errs.append(str(e)))
     page.goto(url)
     page.wait_for_function("document.querySelectorAll('#sk g.nd').length > 3", timeout=30000); time.sleep(1)
-    for ip in ['192.168.1.42', '192.168.1.40', '192.168.1.195']:
+    for ip in ['192.168.1.42', '192.168.1.40', '192.168.1.37']:
         open_graph(page, ip); measured(page, 'demo ' + ip)
         page.click('#hgback'); time.sleep(0.5)
 

@@ -2,9 +2,9 @@
     Seen: 192.168.1.23 -> 203.0.113.66 8443/tcp, 21 sessions, about every 58 s
     Score 100 (high): periodic +20, no-dns +35, no-sni +20, upload +15, same-size +10
     Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 index=zeek sourcetype="bro:conn:json" id.resp_h="203.0.113.66" earliest=-30d latest=now
-| rename "id.orig_h" as src_ip, "id.resp_h" as dest_ip, "id.resp_p" as dest_port
+| rename id.orig_h as src_ip, id.resp_h as dest_ip, id.resp_p as dest_port
 | stats count min(_time) as first_seen max(_time) as last_seen sum(orig_bytes) as bytes_out by src_ip dest_ip dest_port
 | convert ctime(first_seen) ctime(last_seen)
 | sort 0 - count
@@ -15,11 +15,11 @@ index=zeek sourcetype="bro:conn:json" id.resp_h="203.0.113.66" earliest=-30d lat
     Seen: 192.168.1.23 -> 203.0.113.66 8443/tcp, 21 sessions, about every 58 s
     Score 100 (high): periodic +20, no-dns +35, no-sni +20, upload +15, same-size +10
     Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 index=zeek sourcetype="bro:conn:json" id.resp_h="203.0.113.66" earliest=-30d latest=now
 | eval interval=58.5, tolerance=0.1, min_connections=5
-| rename "id.orig_h" as src_ip, "id.resp_h" as dest_ip, "id.resp_p" as dest_port
-| sort 0 src_ip dest_ip _time
+| rename id.orig_h as src_ip, id.resp_h as dest_ip, id.resp_p as dest_port
+| sort 0 src_ip, dest_ip, _time
 | streamstats current=f last(_time) as previous by src_ip dest_ip
 | eval gap=_time-previous
 | where isnotnull(gap)
@@ -34,7 +34,7 @@ index=zeek sourcetype="bro:conn:json" id.resp_h="203.0.113.66" earliest=-30d lat
     Seen: 192.168.1.23 -> 203.0.113.66 8443/tcp, 21 sessions, about every 58 s
     Score 100 (high): periodic +20, no-dns +35, no-sni +20, upload +15, same-size +10
     Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 ``` ja4 needs the JA4 package for Zeek (FoxIO); without it ssl.log has no such field ```
 index=zeek sourcetype="bro:ssl:json" (ja4="t13i050200_e133e205ac38_b0ac53b37fa7") earliest=-30d latest=now
 | stats count values(server_name) as names dc(id.resp_h) as servers by id.orig_h ja4
@@ -51,9 +51,9 @@ index=zeek sourcetype="bro:x509:json" earliest=-30d latest=now
     Seen: 192.168.1.23 -> 203.0.113.66 8443/tcp, 21 sessions, about every 58 s
     Score 100 (high): periodic +20, no-dns +35, no-sni +20, upload +15, same-size +10
     Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 index=zeek sourcetype="bro:conn:json" id.resp_h="203.0.113.66" earliest=-30d latest=now
-| rename "id.orig_h" as src_ip, "id.resp_h" as dest_ip, "id.resp_p" as dest_port
+| rename id.orig_h as src_ip, id.resp_h as dest_ip, id.resp_p as dest_port
 | stats sum(orig_bytes) as sent sum(resp_bytes) as received by src_ip dest_ip
 | where sent>=1000000 AND sent>3*received
 | sort 0 - sent

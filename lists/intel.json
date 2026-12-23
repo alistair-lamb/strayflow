@@ -1,9 +1,9 @@
 {
  "strayflow": "intel",
  "version": 1,
- "updated": "2026-12-21",
+ "updated": "2026-12-22",
  "credits": [
-"Spamhaus DROP, (c) The Spamhaus Project, 2026-12-21",
+"Spamhaus DROP, (c) The Spamhaus Project, 2026-12-22",
 "abuse.ch SSLBL (CC0)",
 "ESET malware-ioc (BSD-2-Clause)",
 "Volexity threat-intel (BSD-2-Clause)",
@@ -975,7 +975,6 @@
 "103.95.180.0/22",
 "103.100.156.0/22",
 "103.101.85.0/24",
-"103.102.236.0/22",
 "103.104.0.0/21",
 "103.106.160.0/22",
 "103.107.20.0/22",

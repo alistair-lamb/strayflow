@@ -2,7 +2,7 @@
 // Seen: 192.168.50.10 -> 192.168.50.1 53/udp, 40 sessions, about every 3 s
 // Score 55 (medium): periodic +20, dns-tunnel +35
 // Capture: rules.pcap, 2026-12-13 03:00:10 UTC to 2026-12-13 03:02:07 UTC
-// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+// Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md).
 // The average gap only: a steady timer and a burst followed by silence can average the same. Check jitter by eye in the events.
 // time range: set the picker to 30d
 #event_simpleName=NetworkConnectIP4
@@ -20,7 +20,7 @@
 // Seen: 192.168.50.10 -> 192.168.50.1 53/udp, 40 sessions, about every 3 s
 // Score 55 (medium): periodic +20, dns-tunnel +35
 // Capture: rules.pcap, 2026-12-13 03:00:10 UTC to 2026-12-13 03:02:07 UTC
-// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+// Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md).
 // strayflow saw it under exfil-test.net
 // time range: set the picker to 30d
 #event_simpleName=DnsRequest

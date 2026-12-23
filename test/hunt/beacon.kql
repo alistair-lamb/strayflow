@@ -2,7 +2,7 @@
 // Seen: 192.168.1.23 -> 203.0.113.66 8443/tcp, 21 sessions, about every 58 s
 // Score 100 (high): periodic +20, no-dns +35, no-sni +20, upload +15, same-size +10
 // Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+// Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md).
 let dest_ip = "203.0.113.66";
 let lookback = 30d;
 DeviceNetworkEvents
@@ -17,7 +17,7 @@ DeviceNetworkEvents
 // Seen: 192.168.1.23 -> 203.0.113.66 8443/tcp, 21 sessions, about every 58 s
 // Score 100 (high): periodic +20, no-dns +35, no-sni +20, upload +15, same-size +10
 // Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+// Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md).
 let dest_ip = "203.0.113.66";
 let interval = 58.5;   // seconds
 let tolerance = 0.1;
@@ -41,7 +41,7 @@ DeviceNetworkEvents
 // Seen: 192.168.1.23 -> 203.0.113.66 8443/tcp, 21 sessions, about every 58 s
 // Score 100 (high): periodic +20, no-dns +35, no-sni +20, upload +15, same-size +10
 // Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+// Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md).
 // Defender records TLS details for inspected connections (ActionType SslConnectionInspected) in AdditionalFields;
 // which keys appear depends on the sensor version, so check yours. It has no JA4 (strayflow saw t13i050200_e133e205ac38_b0ac53b37fa7), and no certificate hash.
 let dest_ip = "203.0.113.66";
@@ -68,7 +68,7 @@ DeviceNetworkEvents
 // Seen: 192.168.1.23 -> 203.0.113.66 8443/tcp, 21 sessions, about every 58 s
 // Score 100 (high): periodic +20, no-dns +35, no-sni +20, upload +15, same-size +10
 // Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+// Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md).
 // byte counts come from firewalls (CommonSecurityLog); Defender's network events don't have them
 let dest_ip = "203.0.113.66";
 let lookback = 30d;

@@ -2,11 +2,11 @@
     Seen: 192.168.50.12 -> 192.168.50.100 445/tcp, 1 session
     Score 40 (medium): admin-sweep +40
     Capture: rules.pcap, 2026-12-13 03:00:10 UTC to 2026-12-13 03:02:07 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 index=zeek sourcetype="bro:conn:json" proto="tcp" (id.resp_p=22 OR id.resp_p=23 OR id.resp_p=135 OR id.resp_p=139 OR id.resp_p=445 OR id.resp_p=3389 OR id.resp_p=5900 OR id.resp_p=5985 OR id.resp_p=5986) earliest=-30d latest=now
-| rename "id.orig_h" as src_ip, "id.resp_h" as dest_ip, "id.resp_p" as dest_port
+| rename id.orig_h as src_ip, id.resp_h as dest_ip, id.resp_p as dest_port
 | where cidrmatch("10.0.0.0/8", dest_ip) OR cidrmatch("172.16.0.0/12", dest_ip) OR cidrmatch("192.168.0.0/16", dest_ip)
-| bin _time span=1h
+| bin span=1h _time
 | stats dc(dest_ip) as hosts values(dest_port) as ports by _time src_ip
 | where hosts>=8
 | sort 0 - hosts

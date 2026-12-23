@@ -361,16 +361,18 @@
   // An ordinary ping sends 32 to 56 bytes of filler.
   const ECHOES = 20;
 
-  // Default ports of attack tools, each from a published source (see README). Attackers can change them and often do,
-  // so a match is a nudge. Either end counts, since a capture can start mid-connection. Remcos's 2404 is also the
-  // IEC 60870-5-104 port in power-grid networks, so it only counts toward the internet.
+  // Default ports of attack tools, each from a published source (see docs/scoring.md). Attackers can change them and
+  // often do, so a match is a nudge. When a capture starts mid-connection either end could be the server, so both count.
+  // Once the SYN was seen, the client's port is only a random one the system picked, and a busy host gets to any of
+  // these by chance. Remcos's 2404 is also the IEC 60870-5-104 port in power-grid networks, so it only counts toward
+  // the internet.
   const TOOL_PORTS = {
     4444: { tool: 'Metasploit' }, 50050: { tool: 'Cobalt Strike team server' }, 40056: { tool: 'Havoc team server' },
     31337: { tool: 'Sliver multiplayer' }, 6606: { tool: 'AsyncRAT' }, 7707: { tool: 'AsyncRAT' }, 8808: { tool: 'AsyncRAT' },
     4782: { tool: 'Quasar' }, 2404: { tool: 'Remcos', outside: true },
   };
   function toolPort(c) {
-    for (const p of [c.sp, ...new Set(c.flows.map((f) => f.cp))]) {
+    for (const p of [c.sp, ...new Set(c.flows.filter((f) => !f.syn).map((f) => f.cp))]) {
       const t = TOOL_PORTS[p];
       if (t && !(t.outside && isPrivate(c.s))) return { port: p, tool: t.tool };
     }
@@ -512,7 +514,7 @@
 
   function noDns(c, ctx) {
     if (!isPrivate(c.s) && !c.grp && !ctx.names[c.s] && c.flows.some((f) => f.http && f.http.some((h) => h.host && h.host.replace(/:\d+$/, '') === c.s))) return true;
-    if (resolver(c) || c.flows.some((f) => f.stun)) return false;   // video calls learn their addresses from the call, not DNS
+    if (resolver(c) || c.flows.some((f) => f.stun || f.zoom)) return false;   // video calls learn their addresses from the call, not DNS
     return ctx.dnsSeen && (c.proto === 6 || c.proto === 17) && !isPrivate(c.s) && !c.grp && !ctx.names[c.s] &&
       c.sp !== 53 && c.sp !== 123 && !c.flows.some((f) => f.sni) && c.flows.some((f) => f.start) && !c.flows.some((f) => f.tls === 'partial');
   }

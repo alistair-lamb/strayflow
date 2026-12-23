@@ -2,7 +2,7 @@
 // Seen: 192.168.1.31 -> 203.0.113.22 22/tcp, 240 sessions
 // Score 35 (low): brute-force +35
 // Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+// Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md).
 let dest_ip = "203.0.113.22";
 let lookback = 30d;
 DeviceNetworkEvents
@@ -17,7 +17,7 @@ DeviceNetworkEvents
 // Seen: 192.168.1.31 -> 203.0.113.22 22/tcp, 240 sessions
 // Score 35 (low): brute-force +35
 // Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+// Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md).
 // Defender logs each connection, not how long it lasted; many quick connections to a login port stand in for that
 let login_port = 22;
 let min_tries = 20;

@@ -28,10 +28,10 @@ with sync_playwright() as p:
 
     # typed, then a click: only the clicked field changes
     page.fill('#q', 'dport:443'); page.press('#q', 'Enter'); settle(page); page.evaluate("() => document.activeElement.blur()")
-    node(page, '192.168.1.195'); settle(page)
-    check(q(page) == 'dport:443 src:192.168.1.195', 'a click on a source sets src: and keeps what was typed: ' + q(page))
-    check(panel(page) == '192.168.1.195', 'and opens its panel')
-    check(page.evaluate("() => Array.from(document.querySelectorAll('#sk g.nd')).filter(n => n.__data__.col === 's').map(n => n.__data__.key).join()") == '192.168.1.195', 'the Sankey follows the filter: one source')
+    node(page, '192.168.1.37'); settle(page)
+    check(q(page) == 'dport:443 src:192.168.1.37', 'a click on a source sets src: and keeps what was typed: ' + q(page))
+    check(panel(page) == '192.168.1.37', 'and opens its panel')
+    check(page.evaluate("() => Array.from(document.querySelectorAll('#sk g.nd')).filter(n => n.__data__.col === 's').map(n => n.__data__.key).join()") == '192.168.1.37', 'the Sankey follows the filter: one source')
     check(page.query_selector('#pfocus') is None and 'Only ' not in page.inner_text('#pager'), 'no "Only X" chip')
     btns = page.evaluate("() => Array.from(document.querySelectorAll('#detail .acts button')).map(b => b.textContent)")
     check('Show only this' not in btns and 'Hide this' in btns and 'Clear filter' in btns, 'panel buttons: ' + ', '.join(btns))
@@ -40,7 +40,7 @@ with sync_playwright() as p:
     page.click('#detail [data-act=overview]'); settle(page)
     rows = page.evaluate("() => Array.from(document.querySelectorAll('#detail .row')).map(r => r.innerText.split('\\n')[0])")
     check(not any(r.startswith('ARP:') for r in rows), 'overview with the filter: no ARP warning about another host')
-    check(all('192.168.1.195' in r for r in rows), 'every conversation listed is from 192.168.1.195 (' + str(len(rows)) + ')')
+    check(all('192.168.1.37' in r for r in rows), 'every conversation listed is from 192.168.1.37 (' + str(len(rows)) + ')')
     note = page.evaluate("() => Array.from(document.querySelectorAll('#detail p.note')).map(p => p.innerText).find(t => t.includes('ARP')) || ''")
     check('outside this filter' in note and 'ip:' in note, 'and it says why: ' + note)
     page.fill('#q', 'ip:192.168.1.1'); page.press('#q', 'Enter'); settle(page); page.evaluate("() => document.activeElement.blur()")

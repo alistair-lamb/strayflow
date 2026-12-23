@@ -15,12 +15,12 @@ try {
   const out = path.join(dir, 'demo.strayflow.gz');
   const a = run([demo, '-o', out, '-n', '1']);
   assert.strictEqual(a.status, 0, a.stderr);
-  assert.match(a.stdout, /7,460 packets/);
+  assert.match(a.stdout, /5,374 packets/);
   assert.match(a.stdout, /100 {2}192\.168\.1\.23 -> 203\.0\.113\.66 8443\/tcp/);
   assert.match(a.stdout, /claimed by 2 MAC/);
-  assert(!/192\.168\.1\.195 ->/.test(a.stdout), 'one line was asked for');
+  assert(!/203\.0\.113\.90/.test(a.stdout), 'one line was asked for');
   const r = S.read(new Uint8Array(zlib.gunzipSync(fs.readFileSync(out))));
-  assert.deepStrictEqual([r.name, r.flows.length, r.meta.packets], ['demo.pcap', 269, 7460]);
+  assert.deepStrictEqual([r.name, r.flows.length, r.meta.packets], ['demo.pcap', 250, 5374]);
   assert(fs.statSync(out).size < 100e3);
 
   // the network-behavior rules, end to end from packets (made by tools/make_rules_test.py)
@@ -42,7 +42,7 @@ try {
   assert.strictEqual(run(['-', '-n', '1'], zlib.gzipSync(fs.readFileSync(demo))).stdout, run([demo, '-n', '1']).stdout, 'from standard input, gzipped');
   // the demo's beacon (203.0.113.66) is in documentation space, which threat lists rightly ignore, so look for its name
   const feed = path.join(dir, 'mine.csv');
-  const name = (a.stdout.match(/ -> [\d.]+ \(([\w.-]+)\)/) || run([demo, '-n', '50']).stdout.match(/ -> [\d.]+ \(([\w.-]+)\)/))[1];
+  const name = 'github.com';   // clean on its own, so only the list can put it there
   fs.writeFileSync(feed, 'indicator,family,first,last,source\n' + name.replace(/\./g, '[.]') + ',TestRAT,' + new Date(r.meta.start * 1000).toISOString().slice(0, 10) + ',,me\n');
   assert.match(run([demo, '-n', '50', '--intel', feed]).stdout, new RegExp('known-bad.*\\n +name ' + name.replace(/\./g, '\\.') + ': TestRAT'));
 

@@ -2,9 +2,9 @@
     Seen: 192.168.1.23 -> 203.0.113.200 443/tcp (secure-login.example), 21 sessions
     Score 45 (medium): self-signed +25, random-name +15
     Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 index=zeek sourcetype="bro:conn:json" id.resp_h="203.0.113.200" earliest=-30d latest=now
-| rename "id.orig_h" as src_ip, "id.resp_h" as dest_ip, "id.resp_p" as dest_port
+| rename id.orig_h as src_ip, id.resp_h as dest_ip, id.resp_p as dest_port
 | stats count min(_time) as first_seen max(_time) as last_seen sum(orig_bytes) as bytes_out by src_ip dest_ip dest_port
 | convert ctime(first_seen) ctime(last_seen)
 | sort 0 - count
@@ -21,7 +21,7 @@ index=zeek sourcetype="bro:conn:json" id.resp_h="203.0.113.200" earliest=-30d la
     Seen: 192.168.1.23 -> 203.0.113.200 443/tcp (secure-login.example), 21 sessions
     Score 45 (medium): self-signed +25, random-name +15
     Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 ``` ja4 needs the JA4 package for Zeek (FoxIO); without it ssl.log has no such field ```
 index=zeek sourcetype="bro:ssl:json" (ja4="t13d1516h2_8daaf6152771_e5627efa2ab1") earliest=-30d latest=now
 | stats count values(server_name) as names dc(id.resp_h) as servers by id.orig_h ja4

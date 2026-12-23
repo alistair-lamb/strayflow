@@ -2,11 +2,11 @@
     Seen: 192.168.50.10 -> 192.168.50.1 53/udp, 40 sessions, about every 3 s
     Score 55 (medium): periodic +20, dns-tunnel +35
     Capture: rules.pcap, 2026-12-13 03:00:10 UTC to 2026-12-13 03:02:07 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 index=zeek sourcetype="bro:conn:json" id.resp_h="192.168.50.1" earliest=-30d latest=now
 | eval interval=3, tolerance=0.1, min_connections=5
-| rename "id.orig_h" as src_ip, "id.resp_h" as dest_ip, "id.resp_p" as dest_port
-| sort 0 src_ip dest_ip _time
+| rename id.orig_h as src_ip, id.resp_h as dest_ip, id.resp_p as dest_port
+| sort 0 src_ip, dest_ip, _time
 | streamstats current=f last(_time) as previous by src_ip dest_ip
 | eval gap=_time-previous
 | where isnotnull(gap)
@@ -21,10 +21,10 @@ index=zeek sourcetype="bro:conn:json" id.resp_h="192.168.50.1" earliest=-30d lat
     Seen: 192.168.50.10 -> 192.168.50.1 53/udp, 40 sessions, about every 3 s
     Score 55 (medium): periodic +20, dns-tunnel +35
     Capture: rules.pcap, 2026-12-13 03:00:10 UTC to 2026-12-13 03:02:07 UTC
-    Change the values at the top to suit. Field names vary: rename with role=name (see the README). ```
+    Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md). ```
 ``` strayflow saw it under exfil-test.net ```
 index=zeek sourcetype="bro:dns:json" earliest=-30d latest=now
-| rename "id.orig_h" as src, "query" as query, "qtype_name" as qtype
+| rename id.orig_h as src, qtype_name as qtype
 | rex field=query "(?<domain>[^.]+\.[^.]+)\.?$"
 | eval sub_len=len(query)-len(domain)-1, carrier=if(qtype="TXT" OR qtype="NULL" OR qtype="CNAME" OR qtype="MX",1,0)
 | stats dc(query) as names median(sub_len) as median_len count as lookups sum(carrier) as carriers by src domain

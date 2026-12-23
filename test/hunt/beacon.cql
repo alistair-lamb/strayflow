@@ -2,7 +2,7 @@
 // Seen: 192.168.1.23 -> 203.0.113.66 8443/tcp, 21 sessions, about every 58 s
 // Score 100 (high): periodic +20, no-dns +35, no-sni +20, upload +15, same-size +10
 // Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+// Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md).
 // time range: set the picker to 30d
 #event_simpleName=NetworkConnectIP4
 | RemoteAddressIP4="203.0.113.66"
@@ -15,7 +15,7 @@
 // Seen: 192.168.1.23 -> 203.0.113.66 8443/tcp, 21 sessions, about every 58 s
 // Score 100 (high): periodic +20, no-dns +35, no-sni +20, upload +15, same-size +10
 // Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+// Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md).
 // The average gap only: a steady timer and a burst followed by silence can average the same. Check jitter by eye in the events.
 // time range: set the picker to 30d
 #event_simpleName=NetworkConnectIP4
@@ -33,7 +33,7 @@
 // Seen: 192.168.1.23 -> 203.0.113.66 8443/tcp, 21 sessions, about every 58 s
 // Score 100 (high): periodic +20, no-dns +35, no-sni +20, upload +15, same-size +10
 // Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+// Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md).
 // Falcon's sensor events don't carry certificates or JA4. strayflow saw: JA4 t13i050200_e133e205ac38_b0ac53b37fa7
 // time range: set the picker to 30d
 #event_simpleName=NetworkConnectIP4
@@ -46,7 +46,7 @@
 // Seen: 192.168.1.23 -> 203.0.113.66 8443/tcp, 21 sessions, about every 58 s
 // Score 100 (high): periodic +20, no-dns +35, no-sni +20, upload +15, same-size +10
 // Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+// Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md).
 // Falcon's connection events don't count bytes or carry ICMP. Use the SPL or KQL version.
 // time range: set the picker to 30d
 #event_simpleName=NetworkConnectIP4

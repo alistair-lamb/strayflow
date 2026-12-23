@@ -2,7 +2,7 @@
 // Seen: 192.168.1.31 -> 203.0.113.22 22/tcp, 240 sessions
 // Score 35 (low): brute-force +35
 // Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+// Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md).
 // time range: set the picker to 30d
 #event_simpleName=NetworkConnectIP4
 | RemoteAddressIP4="203.0.113.22"
@@ -15,7 +15,7 @@
 // Seen: 192.168.1.31 -> 203.0.113.22 22/tcp, 240 sessions
 // Score 35 (low): brute-force +35
 // Capture: demo.pcap, 2026-12-13 03:00:01 UTC to 2026-12-13 03:19:58 UTC
-// Change the values at the top to suit. Field names vary: rename with role=name (see the README).
+// Change the values at the top to suit. Field names vary: rename with role=name (see docs/hunt.md).
 // time range: set the picker to 30d
 #event_simpleName=NetworkConnectIP4
 | RemotePort=22

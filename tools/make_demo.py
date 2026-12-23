@@ -2,8 +2,8 @@
 """
 Generate strayflow's synthetic demo capture.
 
-A 20-minute evening on a small home network: streaming, browsing, a video call,
-an upload-heavy camera, background chatter, and one workstation beaconing to a
+A 20-minute evening on a small home network: streaming, browsing, mail,
+background chatter, and one workstation beaconing to a
 raw IP every ~60 s before pushing a few megabytes out over the same channel.
 
 All remote servers use RFC 5737 documentation ranges (192.0.2.0/24,
@@ -209,9 +209,9 @@ def rand_t(a=0.0, b=DURATION):
 
 
 # ================================================================ the evening
-DESKTOP, LAPTOP, TV, PHONE, CAMERA, WORK, PRINTER, SPEAKER = (
+DESKTOP, LAPTOP, TV, PHONE, WORK, PRINTER, SPEAKER = (
     "192.168.1.42", "192.168.1.40", "192.168.1.49", "192.168.1.37",
-    "192.168.1.195", "192.168.1.23", "192.168.1.34", "192.168.1.33",
+    "192.168.1.23", "192.168.1.34", "192.168.1.33",
 )
 
 # --- desktop: long video stream + dev browsing
@@ -228,14 +228,7 @@ for _ in range(9):
     https(rand_t(), DESKTOP, "api.github.com", "192.0.2.31", random.randint(3_000, 9_000), random.randint(8_000, 60_000), random.uniform(0.4, 3))
 https(T0 + 30, DESKTOP, "wss-primary.slack.com", "192.0.2.40", 260_000, 900_000, 1150)
 
-# --- laptop: video call, mail, a windows update over plain HTTP
-https(T0 + 300, LAPTOP, "us05web.zoom.us", "203.0.113.80", 90_000, 140_000, 600)
-zoom_sp = eph(LAPTOP)
-tt = T0 + 302
-while tt < T0 + 900:  # zoom media over UDP 8801, both directions
-    udp_pkt(tt, LAPTOP, zoom_sp, "203.0.113.81", 8801, bytes(60), 52_000)
-    udp_pkt(tt + 0.02, "203.0.113.81", 8801, LAPTOP, zoom_sp, bytes(60), 61_000)
-    tt += random.uniform(0.6, 1.1)
+# --- laptop: mail, a windows update over plain HTTP
 https(T0 + 12, LAPTOP, "imap.gmail.com", "198.51.100.50", 40_000, 380_000, 1170, port=993, alpn=None)
 http(T0 + 610, LAPTOP, "download.windowsupdate.com", "198.51.100.70", "GET",
      "/c/msdownload/update/software/defu/2026/12/am_delta_patch_1.421.388.0.exe", 2_000, 14_500_000, 70,
@@ -248,7 +241,7 @@ tt = T0 + 60
 for i in range(18):
     https(tt, TV, "ipv4-c012-lax009-ix.1.oca.nflxvideo.net", "198.51.100.90", 12_000, random.randint(1_800_000, 2_600_000),
           random.uniform(4, 9), alpn=("http/1.1",))
-    tt += random.uniform(52, 66)
+    tt += random.uniform(40, 80)
 tt = T0 + 20
 while tt < T0 + DURATION:
     sp = 123
@@ -272,14 +265,6 @@ for i in range(120):  # QUIC to www.google.com
     udp_pkt(tt, PHONE, q_sp, "198.51.100.140", 443, bytes(60), 1_250)
     udp_pkt(tt + 0.01, "198.51.100.140", 443, PHONE, q_sp, bytes(60), random.choice([1_350, 1_350, 400]))
     tt += random.uniform(0.05, 0.3)
-
-# --- IP camera: firmware check over HTTP, steady upload to its cloud
-http(T0 + 15, CAMERA, "fw.ipcam-cloud.example", "203.0.113.150", "GET", "/api/v2/firmware/check?model=IC-220&ver=4.1.7",
-     600, 1_400, 0.6, ua="ipcam-agent/4.1.7")
-tt = T0 + 20
-while tt < T0 + DURATION - 60:
-    https(tt, CAMERA, "stream.ipcam-cloud.example", "203.0.113.151", random.randint(700_000, 1_000_000), 30_000, 55, alpn=None)
-    tt += 60
 
 # --- printer and speaker chatter
 tt = T0 + 1
@@ -328,9 +313,7 @@ for _ in range(5):
     http(rand_t(), random.choice([DESKTOP, LAPTOP]), "ocsp.digicert.com", "198.51.100.159", "POST", "/", 600, 1_800, 0.2)
 http(T0 + 101, PHONE, "connectivitycheck.gstatic.com", "198.51.100.160", "GET", "/generate_204", 400, 200, 0.1,
      ua="Dalvik/2.1.0 (Linux; U; Android 15)")
-# a STUN check and a stray RDP attempt to round out the port column
-udp_pkt(T0 + 305, LAPTOP, eph(LAPTOP), "203.0.113.82", 3478, bytes(20))
-udp_pkt(T0 + 305.03, "203.0.113.82", 3478, LAPTOP, _eph[LAPTOP], bytes(32))
+# a stray RDP attempt to round out the port column
 tcp_session(T0 + 777, DESKTOP, "203.0.113.90", 3389, 1_900, 2_400, 3, rst=True)
 
 
@@ -346,7 +329,7 @@ def arp(ts, op, sha, spa, tha, tpa, dmac):
     packets.append((ts, frame, len(frame)))
 
 
-for host in (DESKTOP, LAPTOP, TV, PHONE, CAMERA, WORK, PRINTER, SPEAKER):
+for host in (DESKTOP, LAPTOP, TV, PHONE, WORK, PRINTER, SPEAKER):
     tt = T0 + random.uniform(0, 30)
     while tt < T0 + DURATION:
         arp(tt, 1, mac_for(host), host, bytes(6), GW, BCAST)

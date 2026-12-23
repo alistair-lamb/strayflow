@@ -151,6 +151,7 @@ assert.deepStrictEqual(ids([flow({ s: '1.1.1.1', tls: 'full', start: true })], {
 assert.deepStrictEqual(ids([flow({ s: '203.0.113.9', tls: 'full', start: true })], { names: {}, dnsSeen: true }), ['no-dns', 'no-sni'], 'any other bare address');
 assert.deepStrictEqual(ids([flow({ proto: 17, sp: 3478, svc: '3478/udp', start: true, stun: true })], { names: {}, dnsSeen: true }), [], 'a video call');
 assert.deepStrictEqual(ids([flow({ proto: 17, sp: 3478, svc: '3478/udp', start: true })], { names: {}, dnsSeen: true }), ['no-dns'], 'the port alone proves nothing');
+assert.deepStrictEqual(ids([flow({ proto: 17, sp: 8801, svc: '8801/udp', start: true, zoom: true })], { names: {}, dnsSeen: true }), [], 'a Zoom call');
 
 // a password sent in the clear
 assert.deepStrictEqual(ids([flow({ sp: 587, svc: '587/tcp', login: 'SMTP' })], named), ['clear-login']);
@@ -316,7 +317,9 @@ assert(!site_('wonderfulpictures.com').includes('random-name'), 'a real word');
 assert(!ids([flow({ sp: 80, svc: '80/tcp' })], { names: { '203.0.113.9': ['db54a845.top'] }, popular: new Set(['db54a845.top']) }).includes('random-name'), 'popular');
 const toolOf = (o, ctx = named) => (judge1([flow(o)], ctx).tags.find((t) => t.id === 'tool-port') || {}).tool;
 assert.strictEqual(toolOf({ sp: 4444, svc: '4444/tcp' }), 'Metasploit');
-assert.strictEqual(toolOf({ sp: 50123, cp: 4444, svc: '50123/tcp' }), 'Metasploit', 'either end');
+assert.strictEqual(toolOf({ sp: 50123, cp: 4444, svc: '50123/tcp' }), 'Metasploit', 'either end, when the start was missed');
+assert.strictEqual(toolOf({ sp: 443, cp: 50050, svc: '443/tcp', syn: true }), undefined, 'a random client port is not a tool');
+assert.strictEqual(toolOf({ sp: 50050, cp: 51000, svc: '50050/tcp', syn: true }), 'Cobalt Strike team server', 'the server\'s port still is');
 assert.strictEqual(toolOf({ sp: 50050, svc: '50050/tcp' }), 'Cobalt Strike team server');
 assert.strictEqual(toolOf({ sp: 7707, svc: '7707/tcp' }), 'AsyncRAT');
 assert.strictEqual(toolOf({ sp: 2404, svc: '2404/tcp' }), 'Remcos');
@@ -345,7 +348,6 @@ for (const f of r.flows) { f.svc = f.sp + '/' + f.proto; f.grp = f.mcast; }
 const t = T.analyze(r.flows, { names: r.names, dnsSeen: r.meta.dnsSeen });
 const tags = (key) => t.get(key).tags.map((x) => x.id);
 assert.deepStrictEqual(tags('192.168.1.23|203.0.113.66|8443/6'), ['periodic', 'no-dns', 'no-sni', 'upload', 'same-size']);
-assert.deepStrictEqual(tags('192.168.1.195|203.0.113.151|443/6'), ['periodic', 'upload'], 'the IP camera');
 const c2 = t.get('192.168.1.23|203.0.113.66|8443/6');
 assert.strictEqual(c2.score, 100, 'capped');
 assert(Array.from(t.values()).every((x) => x === c2 || x.score <= 40), 'nothing else comes close');

@@ -61,6 +61,7 @@
     out.tls = f.tls === 'full' || f.tls === 'partial' ? f.tls : null;
     out.opens = f.opens === 'tls' || f.opens === 'other' ? f.opens : null;
     out.stun = !!f.stun;
+    out.zoom = !!f.zoom;
     out.login = ['SMTP', 'FTP', 'POP3', 'IMAP'].includes(f.login) ? f.login : null;
     out.ja4 = orNull(f.ja4, (v) => (/^[\w]{1,12}_[0-9a-f]{12}_[0-9a-f]{12}$/i.test(v) ? v : null));
     out.tlsv = orNull(f.tlsv, num);

@@ -34,7 +34,7 @@ with sync_playwright() as p:
     # ---- Las Vegas: UTC by default, the window in UTC, then switched to local
     ctx, lv = browser_in('America/Los_Angeles')
     ready(lv)
-    check(lv.inner_text('#tz') == 'UTC' and 'from 2026-12-13 03:00:01 UTC' in lv.inner_text('#sub'), 'UTC is the default: the capture starts 2026-12-13 03:00:01 UTC')
+    check(lv.inner_text('#tz') == 'UTC' and 'from 2026-12-13 03:00:00 UTC' in lv.inner_text('#sub'), 'UTC is the default: the capture starts 2026-12-13 03:00:00 UTC')
     ticks = lv.evaluate("() => Array.from(document.querySelectorAll('#tl .ax .tick text')).map(t => t.textContent)")
     check(ticks and ticks[0].startswith('03:'), 'and the timeline\'s axis is in UTC: ' + ', '.join(ticks[:3]))
     tl = lv.locator('#tl').bounding_box(); y = tl['y'] + tl['height'] / 2
@@ -46,7 +46,7 @@ with sync_playwright() as p:
     want = clock(ua, 'America/Los_Angeles') + '-' + clock(uz, 'America/Los_Angeles')
     check(lv.inner_text('#tz') == 'Local' and term(lv) == want, 'Local rewrites the term on the Las Vegas clock: time:' + str(term(lv)))
     check(brush(lv) == px and showing(lv) == n, 'without moving the window: same brush, same %s conversations' % n)
-    check('2026-12-12 19:00:01 local time' in lv.inner_text('#sub'), 'and the capture now starts 2026-12-12 19:00:01 local time')
+    check('2026-12-12 19:00:00 local time' in lv.inner_text('#sub'), 'and the capture now starts 2026-12-12 19:00:00 local time')
     lv.click('#qlink'); settle(lv, 0.4)
     link = lv.evaluate("() => navigator.clipboard.readText()")
     check('t=' in link.split('#')[1], 'the link carries the window as seconds from the start')
@@ -58,7 +58,7 @@ with sync_playwright() as p:
     bad = lambda page: page.evaluate("() => [document.querySelector('#qbox').classList.contains('bad'), document.querySelector('#qbox').title]")
     typed(lv, 'time:10:00Z-10:05Z')
     flag = bad(lv)
-    check(flag[0] and flag[1].startswith('Outside the capture, which is time:03:00:01Z-'), 'a window outside the capture turns the bar red: ' + flag[1])
+    check(flag[0] and flag[1].startswith('Outside the capture, which is time:03:00:00Z-'), 'a window outside the capture turns the bar red: ' + flag[1])
     check(brush(lv) is None and showing(lv) == full, 'and is left out: no window, all %s conversations' % full)
     typed(lv, 'time:03:01Z-03:02Z time:03:05Z-03:06Z')
     flag = bad(lv)

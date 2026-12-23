@@ -79,7 +79,7 @@ const demo = Array.from(byKey.values());
 const demoScore = (c) => verdicts.get(c.key).score;
 const named = (ip) => (cap.names[ip] && cap.names[ip][0]) || ip;
 for (const [W, H] of [[1060, 606], [760, 520], [1400, 800]]) {
-  for (const host of ['192.168.1.42', '192.168.1.40', '192.168.1.195']) {
+  for (const host of ['192.168.1.42', '192.168.1.40', '192.168.1.37']) {
     const all = G.neighbours(demo, host, demoScore);
     const { shown, more } = G.cut(all);
     for (const x of shown) x.name = named(x.key);
@@ -94,7 +94,7 @@ for (const [W, H] of [[1060, 606], [760, 520], [1400, 800]]) {
 // the labels that score, or use something other than 443/tcp, 80/tcp or 53/udp; the rest show on hover
 const d42 = G.draw(1060, 606, { id: '192.168.1.42' }, G.neighbours(demo, '192.168.1.42', demoScore), 0, measure);
 const lab = d42.nodes.filter((n) => n.edgeText).map((n) => n.edgeText).sort();
-assert.deepStrictEqual(lab, ['3389/tcp', '80/tcp'], 'edge labels: ' + lab);
+assert.deepStrictEqual(lab, ['3389/tcp', '5228/tcp', '80/tcp'], 'edge labels: ' + lab);
 assert.strictEqual(G.edgeLabel(['443/tcp', '53/udp'], 0), '');
 assert.strictEqual(G.edgeLabel(['443/tcp', '8443/tcp'], 0), '8443/tcp +1');
 assert.strictEqual(G.edgeLabel(['443/tcp'], 10), '443/tcp');
