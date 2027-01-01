@@ -1,6 +1,6 @@
 # strayflow: 10,000 popular sites to hide as background noise. Popular, NOT guaranteed safe.
 # One site per line; subdomains match too. "!" marks a subdomain that is never hidden.
-# Built by tools/make_sitelist.py from list version 20261206.
+# Built by tools/make_sitelist.py from list version 20261217.
 # Sources: Majestic Million (majestic.com, CC BY 3.0) and Cisco Umbrella Top 1M, via MISP warning lists; changed by filtering and merging.
 # Cross-checked against Tranco, the Public Suffix List, HaGeZi's DNS blocklists and LOLRMM (used as filters only).
 !pan.baidu.com
@@ -197,7 +197,6 @@ ableton.com
 ably.com
 about.google
 about.me
-about.youtube
 aboutads.info
 aboutamazon.com
 aboutyou.com
@@ -498,7 +497,6 @@ amazon.com.br
 amazon.com.mx
 amazon.com.tr
 amazon.de
-amazon.dev
 amazon.eg
 amazon.es
 amazon.eu
@@ -645,6 +643,7 @@ apple.news
 appleinsider.com
 applovin.com
 appodeal.com
+apps.chrome
 appsflyer.com
 appstate.edu
 aps.org
@@ -1586,6 +1585,7 @@ cbsnews.com
 cbssports.com
 cc.com
 ccb.com
+ccc.de
 ccdi.gov.cn
 ccel.org
 ccgp.gov.cn
@@ -1837,7 +1837,6 @@ cms.law
 cmswire.com
 cmtelematics.com
 cmu.edu
-cmz56k3w.com
 cn.ru
 cna.com.tw
 cnam.fr
@@ -1887,6 +1886,7 @@ cohesity.com
 coinbase.com
 coingecko.com
 coinglass.com
+coinmarketcap.com
 cointelegraph.com
 colgate.com
 collegeboard.org
@@ -2025,6 +2025,7 @@ court.gov.cn
 courthousenews.com
 courtlistener.com
 coventry.ac.uk
+coveo.com
 covermymeds.com
 covers.com
 cox.net
@@ -2111,6 +2112,7 @@ ctrip.com
 ctv.ca
 ctvnews.ca
 ctyun.cn
+cudasvc.com
 cuhk.edu.hk
 cultofmac.com
 cults3d.com
@@ -2945,6 +2947,7 @@ famitsu.com
 famousfootwear.com
 fanatics.com
 fancode.com
+fandango.com
 fandom.com
 fanfiction.net
 fang.com
@@ -2957,7 +2960,6 @@ fantasypros.com
 fantuan.ca
 fao.org
 fapesp.br
-faphouse4.com
 fareharbor.com
 farfetch.com
 farlightgames.com
@@ -3018,11 +3020,9 @@ feverup.com
 ffmpeg.org
 fgov.be
 fgv.br
-fhvfd.com
 fi.edu
 fia.com
 fiba.basketball
-fibaro.com
 fide.com
 fidelity.com
 fidoalliance.org
@@ -3410,6 +3410,7 @@ getresponse.com
 getsling.com
 getty.edu
 gettyimages.com
+getui.com
 getxray.app
 getyourguide.com
 gfk.com
@@ -3797,6 +3798,7 @@ harpersbazaar.com
 harrods.com
 harryanddavid.com
 harvard.edu
+harvardhealth.org
 has-sante.fr
 hasbro.com
 hashicorp.com
@@ -4056,6 +4058,7 @@ hust.edu.cn
 huya.com
 hw.ac.uk
 hyatt.com
+hybrid.ai
 hypebeast.com
 hyperallergic.com
 hypergryph.com
@@ -4063,6 +4066,7 @@ hypic.com
 hyprmx.com
 hyros.com
 hyundai.com
+i-ready.com
 i18n-pglstatp.com
 i24news.tv
 iaai.com
@@ -4113,6 +4117,7 @@ icloud.com
 icloud.com.cn
 icm.edu.pl
 icmje.org
+ico.org.uk
 icom.museum
 iconfont.cn
 iconify.design
@@ -4270,6 +4275,7 @@ infobip.com
 infoblox.com
 infogram.com
 infojobs.com.br
+infojobs.net
 infoldgames.com
 infomaniak.com
 infomoney.com.br
@@ -4407,6 +4413,7 @@ isaca.org
 isbank.com.tr
 isc2.org
 isciii.es
+iscorp.com
 iserv.de
 iso.org
 ispot.tv
@@ -4446,6 +4453,7 @@ ixbt.com
 ixdf.org
 ixigo.com
 ixigua.com
+ixl.com
 iz.ru
 ja.bet
 jabra.com
@@ -4552,6 +4560,7 @@ johnlewis.com
 johnsoncontrols.com
 joinhandshake.com
 joinhoney.com
+joinmastodon.org
 joins.com
 jointcommission.org
 jointrybe.com
@@ -4896,6 +4905,7 @@ lanebryant.com
 langchain.com
 languagetool.org
 lanl.gov
+lanouvellerepublique.fr
 laposte.fr
 lapresse.ca
 laprovence.com
@@ -4947,7 +4957,6 @@ lazada.vn
 lbc.co.uk
 lbl.gov
 lboro.ac.uk
-lc.chat
 ldmnq.com
 ldplayer.net
 le.ac.uk
@@ -5068,6 +5077,7 @@ lilly.com
 limberhealth.com
 limeroad.com
 limesurvey.org
+line-apps.com
 line-scdn.net
 line.biz
 line.me
@@ -5119,7 +5129,6 @@ livestorm.co
 liveuamap.com
 livewallpapers.com
 livroreclamacoes.pt
-liwest.at
 llbean.com
 llkkbbzz22.com
 lll.org.ua
@@ -5127,7 +5136,6 @@ llnl.gov
 lloydsbank.co.uk
 lmstudio.ai
 lmu.de
-lmu.edu
 ln-msedge.net
 loaded.com
 loblaws.ca
@@ -5237,7 +5245,6 @@ macrotrends.net
 macrumors.com
 macworld.com
 macys.com
-madametussauds.com
 made-in-china.com
 madeiramadeira.com.br
 madewell.com
@@ -5319,6 +5326,7 @@ marketbeat.com
 marketindex.com.au
 marketingdive.com
 marketingweek.com
+marketo.com
 marketplace.org
 marketresearchfuture.com
 marketsandmarkets.com
@@ -5432,6 +5440,7 @@ mediaset.es
 mediaset.it
 mediassist.in
 mediatek.com
+mediavine.com
 mediawiki.org
 medicaid.gov
 medicaldaily.com
@@ -5843,6 +5852,7 @@ myshopline.com
 myspace.com
 mysql.com
 myswitzerland.com
+mythad.com
 mytheresa.com
 myunidays.com
 mywellness.com
@@ -6482,7 +6492,6 @@ osmfoundation.org
 osti.gov
 osu.edu
 otago.ac.nz
-otelms.com
 ots.at
 ottawacitizen.com
 otter.ai
@@ -7368,6 +7377,7 @@ rp.pl
 rpi.edu
 rr.com
 rs-online.com
+rs6.net
 rsc.org
 rsf.org
 rsl.ru
@@ -7447,7 +7457,6 @@ salary.com
 salesforce-sites.com
 salesloft.com
 salesmartly.com
-salford.ac.uk
 salon.com
 salute.gov.it
 salvationarmy.org
@@ -7572,7 +7581,6 @@ scotiabank.com
 scotsman.com
 scotusblog.com
 scouting.org
-scrapbox.io
 screamingfrog.co.uk
 screencast.com
 screendaily.com
@@ -7748,6 +7756,7 @@ sift.com
 sigmaaldrich.com
 signal.org
 signify.com
+signifyd.com
 signin.aws
 signupgenius.com
 sika.com
@@ -7930,6 +7939,7 @@ soumu.go.jp
 soundclick.com
 soundcloud.com
 soundonsound.com
+sourceforge.io
 southampton.ac.uk
 southasiabp.online
 southernliving.com
@@ -7984,6 +7994,7 @@ spokesman.com
 sporcle.com
 sport-express.ru
 sport.es
+sport1.de
 sportchek.ca
 sportngin.com
 sportradar.com
@@ -7996,6 +8007,7 @@ spotify.com
 spotifycdn.com
 spreadshirt.com
 spreaker.com
+sprig.com
 spring.io
 springer.com
 springernature.com
@@ -8121,7 +8133,6 @@ stuff.co.nz
 stuttgart.de
 stuttgarter-nachrichten.de
 stuttgarter-zeitung.de
-stylecaster.com
 stylitics.com
 su.se
 suamusica.com.br
@@ -8278,7 +8289,6 @@ tau.ac.il
 tawk.to
 taxfoundation.org
 taximaxim.com
-taxofficemanagement.com
 taxsee.com
 taylorandfrancis.com
 taylorfrancis.com
@@ -8330,7 +8340,6 @@ teenvogue.com
 teepublic.com
 teespring.com
 tehrantimes.com
-tel.net.ba
 telcel.com
 telecinco.es
 telecom.kz
@@ -8592,7 +8601,6 @@ timesofmalta.com
 timesunion.com
 timeweb.com
 timeweb.ru
-tinder.com
 tineye.com
 tinkercad.com
 tinkoff.ru
@@ -8740,6 +8748,7 @@ trulia.com
 trulyrecipes.com
 trust-provider.com
 trustarc.com
+truste.com
 trustedreviews.com
 trustedshops.com
 trustedshops.de
@@ -8787,6 +8796,7 @@ tuoitre.vn
 turbosquid.com
 turkcell.com.tr
 turkishairlines.com
+turkiye.gov.tr
 turktelekom.com.tr
 turnitin.com
 tuta.com
@@ -8937,7 +8947,6 @@ uiuc.edu
 uj.edu.pl
 ujaen.es
 uji.es
-uk-erlangen.de
 ukg.net
 ukr.net
 ukri.org
@@ -8998,7 +9007,6 @@ underarmour.com
 understandingwar.org
 understood.org
 undp.org
-undrr.org
 unece.org
 uned.es
 unep.org
@@ -9419,7 +9427,6 @@ vmware.com
 vnexpress.net
 vnggames.com
 vnpay.vn
-vnpt-invoice.com.vn
 voanews.com
 vocabulary.com
 vocal.media
@@ -9436,7 +9443,6 @@ vogue.co.uk
 vogue.com
 vogue.fr
 vogue.it
-voi.com
 voicemaker.media
 voicemod.net
 volcengine.com
@@ -9493,6 +9499,7 @@ wallpapers.com
 wallst.com
 walmart.ca
 walmart.com
+walmartimages.com
 wam.ae
 wanadoo.fr
 wanfangdata.com.cn
@@ -9565,11 +9572,9 @@ websiteplanet.com
 webstaurantstore.com
 websupport.se
 websupport.sk
-webtoons.com
 wechat.com
 weddingbee.com
 weddingwire.com
-wedos.net
 weezevent.com
 weforum.org
 wefunder.com
@@ -9585,7 +9590,6 @@ welcometothejungle.com
 welivesecurity.com
 well.com
 wellcomecollection.org
-wellfound.com
 wellsfargo.com
 welt.de
 wenxuecity.com
@@ -9733,7 +9737,6 @@ womansday.com
 womenshealth.gov
 womenshealthmag.com
 woocommerce.com
-woodlandtrust.org.uk
 woolworths.com.au
 woot.com
 wordfence.com
@@ -9767,7 +9770,6 @@ worldometers.info
 worldpopulationreview.com
 worldscientific.com
 worldwildlife.org
-worncalmy.cfd
 wowhead.com
 wp.com
 wp.pl
@@ -9844,7 +9846,6 @@ xero.com
 xerox.com
 xfinity.com
 xhamp.net
-xhzone.life
 xiaoheihe.cn
 xiaohongshu.com
 xiaojukeji.com
@@ -9862,7 +9863,6 @@ xmission.com
 xml-sitemaps.com
 xmu.edu.cn
 xnview.com
-xobor.de
 xoom.com
 xoyo.com
 xpi.com.br
