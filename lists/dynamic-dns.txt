@@ -1,4 +1,4 @@
-# 996 dynamic DNS and tunnel domains. Built by tools/make_dyndns.py, mostly from the MISP dynamic-dns warning list (CC0), version 20261206.
+# 996 dynamic DNS and tunnel domains. Built by tools/make_dyndns.py, mostly from the MISP dynamic-dns warning list (CC0), version 20261217.
 0000000000000000000000.com
 0000004.xyz
 001www.com
@@ -113,7 +113,6 @@ ciscofreak.com
 cleansite.biz
 cleansite.info
 cleansite.us
-clickip.de
 clienturl.net
 cloudns.nz
 cloudns.ph
@@ -139,7 +138,6 @@ damnserver.com
 dapit.net
 dark-byte.net
 daveengineer.com
-ddns.cam
 ddns.info
 ddns.me
 ddns.mobi
@@ -264,6 +262,7 @@ endoftheinternet.org
 enemyterritory.org
 eolicatalinay.cl
 epicgamer.org
+erke.biz.tr
 esmtp.biz
 essexregional.org
 est-a-la-maison.com
@@ -296,6 +295,8 @@ for-more.biz
 for-our.info
 for-some.biz
 for-the.biz
+forgot.her.name
+forgot.his.name
 forss.to
 forumz.info
 fpr.net
@@ -366,7 +367,6 @@ ftp1.biz
 ftpaccess.cc
 ftpserver.biz
 fuettertdasnetz.de
-fxnxs.com
 gally.jp
 game-host.org
 game-server.cc
@@ -451,6 +451,8 @@ imagetemplate.com
 imagetemplate.net
 imexsac.com
 in-the-band.net
+inet2.org
+info.gf
 inkcat.net
 inovasi.co.id
 instanthq.com
@@ -618,7 +620,6 @@ masdiseno.com
 mcwrite.net
 medbury.com
 mefound.com
-meicosoft.com
 melakaboy.com
 melbrotech.co.za
 merseine.com
@@ -691,7 +692,6 @@ neat-url.com
 net-freaks.com
 netlord.de
 networkguru.com
-networkoutpost.com
 nflfan.org
 ngrok-free.app
 ngrok-free.dev
@@ -705,11 +705,11 @@ novgaz-rzn.ru
 now-dns.net
 now-dns.org
 nowddns.com
-ns01.biz
 ns01.info
 ns01.us
 ns02.biz
 ns02.info
+ns02.us
 ns1.name
 ns2.name
 ns3.name
@@ -784,7 +784,6 @@ readmyblog.org
 reason.org.nz
 rebatesrule.net
 recruitment7.com
-recyclesolutionsllc.com
 redirectme.net
 remotecam.nu
 remotewire.net
@@ -802,6 +801,7 @@ safira.com.my
 sandmeiers.ch
 saves-the-whales.com
 scay.net
+schrottspiele.de
 scrapitsoftware.com
 scrapper-site.net
 scrapping.cc
